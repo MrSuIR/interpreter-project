@@ -3,7 +3,7 @@ using Lait.TestDoubles;
 
 using Xunit;
 
-namespace Interpreter.UnitTests;
+namespace Lait.Interpreter.UnitTests;
 
 public class AcceptanceTest
 {
