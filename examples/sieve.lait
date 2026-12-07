@@ -1,0 +1,28 @@
+type BoolArray = array of bool;
+
+func main(): void {
+    int n = readInt();
+    BoolArray prime = BoolArray[n + 1] of true;
+    int candidate = 2;
+
+    while (candidate * candidate <= n) {
+        if (prime[candidate]) {
+            int multiple = candidate * candidate;
+            while (multiple <= n) {
+                prime[multiple] = false;
+                multiple = multiple + candidate;
+            }
+        }
+
+        candidate = candidate + 1;
+    }
+
+    candidate = 2;
+    while (candidate <= n) {
+        if (prime[candidate]) {
+            print(candidate);
+        }
+
+        candidate = candidate + 1;
+    }
+}

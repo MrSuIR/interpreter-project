@@ -21,6 +21,9 @@
     <ProjectReference Include="../../src/Interpreter/Interpreter.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../../examples/sieve.lait" Link="sieve.lait" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../TestDoubles/FakeEnvironment.cs" Link="TestDoubles/FakeEnvironment.cs" />
   </ItemGroup>
 </Project>
