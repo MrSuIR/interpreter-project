@@ -8,26 +8,18 @@ using Lait.Lexemes;
 
 namespace Lait.Parsing;
 
-/// <summary>
-/// Разбирает программу рекурсивным спуском и строит её AST.
-/// </summary>
+/// <summary>Разбирает программу Lait и строит AST.</summary>
 public class Parser
 {
     private readonly Lexer _lexer;
     private Token _current = new(TokenType.EndOfFile);
+    private Token _lookahead = new(TokenType.EndOfFile);
+    private bool _hasLookahead;
     private int _tokenNumber;
     private bool _started;
 
-    public Parser(Lexer lexer)
-    {
-        _lexer = lexer;
-    }
+    public Parser(Lexer lexer) => _lexer = lexer;
 
-    /// <summary>
-    /// Разбирает программу.
-    /// Правило:
-    ///     program = function_declaration, { function_declaration } ;
-    /// </summary>
     public ProgramNode ParseProgram()
     {
         if (_started)
@@ -39,13 +31,19 @@ public class Parser
         try
         {
             Advance();
+            List<TypeDeclaration> types = [];
+            while (_current.Type == TokenType.Type)
+            {
+                types.Add(ParseTypeDeclaration());
+            }
+
             List<FunctionDeclaration> functions = [ParseFunctionDeclaration()];
             while (_current.Type != TokenType.EndOfFile)
             {
                 functions.Add(ParseFunctionDeclaration());
             }
 
-            return new ProgramNode(functions);
+            return new ProgramNode(types, functions);
         }
         catch (InsufficientExecutionStackException)
         {
@@ -53,11 +51,29 @@ public class Parser
         }
     }
 
-    /// <summary>
-    /// Разбирает объявление функции.
-    /// Правило:
-    ///     function_declaration = "func", ? Identifier ?, "(", [ parameters ], ")", ":", result_type, block ;
-    /// </summary>
+    private TypeDeclaration ParseTypeDeclaration()
+    {
+        Expect(TokenType.Type);
+        string name = ExpectIdentifier();
+        Expect(TokenType.Assign);
+        string elementType = _current.Type == TokenType.Array
+            ? ParseArrayElementType()
+            : ParseTypeName();
+        if (_current.Type == TokenType.Semicolon)
+        {
+            Advance();
+        }
+
+        return new TypeDeclaration(name, elementType);
+    }
+
+    private string ParseArrayElementType()
+    {
+        Expect(TokenType.Array);
+        Expect(TokenType.Of);
+        return ParseTypeName();
+    }
+
     private FunctionDeclaration ParseFunctionDeclaration()
     {
         Expect(TokenType.Func);
@@ -66,16 +82,10 @@ public class Parser
         List<ParameterDeclaration> parameters = _current.Type == TokenType.CloseParenthesis ? [] : ParseParameters();
         Expect(TokenType.CloseParenthesis);
         Expect(TokenType.Colon);
-        bool returnsValue = ParseResultType();
-        BlockStatement body = ParseBlock();
-        return new FunctionDeclaration(name, parameters, returnsValue, body);
+        string resultType = ParseTypeName();
+        return new FunctionDeclaration(name, parameters, resultType, ParseBlock());
     }
 
-    /// <summary>
-    /// Разбирает список параметров функции.
-    /// Правило:
-    ///     parameters = parameter, { ",", parameter } ;
-    /// </summary>
     private List<ParameterDeclaration> ParseParameters()
     {
         List<ParameterDeclaration> parameters = [ParseParameter()];
@@ -88,41 +98,35 @@ public class Parser
         return parameters;
     }
 
-    /// <summary>
-    /// Разбирает параметр функции.
-    /// Правило:
-    ///     parameter = ? Identifier ?, ":", "int" ;
-    /// </summary>
     private ParameterDeclaration ParseParameter()
     {
         string name = ExpectIdentifier();
         Expect(TokenType.Colon);
-        Expect(TokenType.Int);
-        return new ParameterDeclaration(name);
+        return new ParameterDeclaration(name, ParseTypeName());
     }
 
-    /// <summary>
-    /// Разбирает тип результата функции и возвращает истину для int.
-    /// Правило:
-    ///     result_type = "int" | "void" ;
-    /// </summary>
-    private bool ParseResultType()
+    private string ParseTypeName()
     {
-        if (_current.Type is not (TokenType.Int or TokenType.Void))
+        string name = _current.Type switch
         {
-            throw SyntaxError("Ожидался тип результата int или void.");
+            TokenType.Int => "int",
+            TokenType.String => "string",
+            TokenType.Bool => "bool",
+            TokenType.Void => "void",
+            TokenType.Identifier => _current.Value!.ToString(),
+            _ => throw SyntaxError("Ожидалось имя типа."),
+        };
+        Advance();
+        while (_current.Type == TokenType.OpenBracket && PeekNext().Type == TokenType.CloseBracket)
+        {
+            Advance();
+            Advance();
+            name += "[]";
         }
 
-        bool returnsValue = _current.Type == TokenType.Int;
-        Advance();
-        return returnsValue;
+        return name;
     }
 
-    /// <summary>
-    /// Разбирает блок инструкций.
-    /// Правило:
-    ///     block = "{", { statement }, "}" ;
-    /// </summary>
     private BlockStatement ParseBlock()
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
@@ -142,42 +146,31 @@ public class Parser
         return new BlockStatement(statements);
     }
 
-    /// <summary>
-    /// Разбирает инструкцию; вид инструкции определяется по первой лексеме.
-    /// Правило:
-    ///     statement = variable_declaration | return_statement | block | expression_statement ;
-    /// </summary>
     private Statement ParseStatement()
     {
         return _current.Type switch
         {
-            TokenType.Int => ParseVariableDeclaration(),
+            TokenType.Int or TokenType.String or TokenType.Bool => ParseVariableDeclaration(),
+            TokenType.Identifier when PeekNext().Type == TokenType.Identifier => ParseVariableDeclaration(),
             TokenType.Return => ParseReturnStatement(),
+            TokenType.If => ParseIfStatement(),
+            TokenType.While => ParseWhileStatement(),
+            TokenType.Break => ParseBreakStatement(),
             TokenType.OpenBrace => ParseBlock(),
             _ => ParseExpressionStatement(),
         };
     }
 
-    /// <summary>
-    /// Разбирает объявление переменной.
-    /// Правило:
-    ///     variable_declaration = "int", ? Identifier ?, "=", expression, ";" ;
-    /// </summary>
     private VariableDeclarationStatement ParseVariableDeclaration()
     {
-        Expect(TokenType.Int);
+        string typeName = ParseTypeName();
         string name = ExpectIdentifier();
         Expect(TokenType.Assign);
         Expression initialValue = ParseExpression();
         Expect(TokenType.Semicolon);
-        return new VariableDeclarationStatement(new VariableDeclaration(name, initialValue));
+        return new VariableDeclarationStatement(new VariableDeclaration(name, typeName, initialValue));
     }
 
-    /// <summary>
-    /// Разбирает инструкцию возврата.
-    /// Правило:
-    ///     return_statement = "return", [ expression ], ";" ;
-    /// </summary>
     private ReturnStatement ParseReturnStatement()
     {
         Expect(TokenType.Return);
@@ -186,11 +179,48 @@ public class Parser
         return new ReturnStatement(value);
     }
 
-    /// <summary>
-    /// Разбирает инструкцию-выражение.
-    /// Правило:
-    ///     expression_statement = expression, ";" ;
-    /// </summary>
+    private IfStatement ParseIfStatement()
+    {
+        Expect(TokenType.If);
+        Expression condition = ParseParenthesizedOrExpression();
+        Statement thenBranch = ParseStatement();
+        Statement? elseBranch = null;
+        if (_current.Type == TokenType.Else)
+        {
+            Advance();
+            elseBranch = ParseStatement();
+        }
+
+        return new IfStatement(condition, thenBranch, elseBranch);
+    }
+
+    private WhileStatement ParseWhileStatement()
+    {
+        Expect(TokenType.While);
+        Expression condition = ParseParenthesizedOrExpression();
+        return new WhileStatement(condition, ParseStatement());
+    }
+
+    private BreakStatement ParseBreakStatement()
+    {
+        Expect(TokenType.Break);
+        Expect(TokenType.Semicolon);
+        return new BreakStatement();
+    }
+
+    private Expression ParseParenthesizedOrExpression()
+    {
+        if (_current.Type == TokenType.OpenParenthesis)
+        {
+            Advance();
+            Expression condition = ParseExpression();
+            Expect(TokenType.CloseParenthesis);
+            return condition;
+        }
+
+        return ParseExpression();
+    }
+
     private ExpressionStatement ParseExpressionStatement()
     {
         Expression expression = ParseExpression();
@@ -198,25 +228,12 @@ public class Parser
         return new ExpressionStatement(expression);
     }
 
-    /// <summary>
-    /// Разбирает выражение.
-    /// Правило:
-    ///     expression = assignment_expression ;
-    /// </summary>
-    private Expression ParseExpression()
-    {
-        return ParseAssignmentExpression();
-    }
+    private Expression ParseExpression() => ParseAssignmentExpression();
 
-    /// <summary>
-    /// Разбирает правоассоциативное присваивание; то, что слева стоит переменная, проверяет семантика.
-    /// Правило:
-    ///     assignment_expression = additive_expression, [ "=", assignment_expression ] ;
-    /// </summary>
     private Expression ParseAssignmentExpression()
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
-        Expression left = ParseAdditiveExpression();
+        Expression left = ParseOrExpression();
         if (_current.Type != TokenType.Assign)
         {
             return left;
@@ -226,11 +243,62 @@ public class Parser
         return new AssignmentExpression(left, ParseAssignmentExpression());
     }
 
-    /// <summary>
-    /// Разбирает операторы сложения и вычитания.
-    /// Правило:
-    ///     additive_expression = multiplicative_expression, { ( "+" | "-" ), multiplicative_expression } ;
-    /// </summary>
+    private Expression ParseOrExpression()
+    {
+        Expression expression = ParseAndExpression();
+        while (_current.Type == TokenType.Or)
+        {
+            Advance();
+            expression = new BinaryOperationExpression(expression, BinaryOperation.Or, ParseAndExpression());
+        }
+
+        return expression;
+    }
+
+    private Expression ParseAndExpression()
+    {
+        Expression expression = ParseEqualityExpression();
+        while (_current.Type == TokenType.And)
+        {
+            Advance();
+            expression = new BinaryOperationExpression(expression, BinaryOperation.And, ParseEqualityExpression());
+        }
+
+        return expression;
+    }
+
+    private Expression ParseEqualityExpression()
+    {
+        Expression expression = ParseRelationalExpression();
+        while (_current.Type is TokenType.Equal or TokenType.NotEqual)
+        {
+            BinaryOperation operation = _current.Type == TokenType.Equal ? BinaryOperation.Equal : BinaryOperation.NotEqual;
+            Advance();
+            expression = new BinaryOperationExpression(expression, operation, ParseRelationalExpression());
+        }
+
+        return expression;
+    }
+
+    private Expression ParseRelationalExpression()
+    {
+        Expression expression = ParseAdditiveExpression();
+        while (_current.Type is TokenType.LessThan or TokenType.LessThanOrEqual or TokenType.GreaterThan or TokenType.GreaterThanOrEqual)
+        {
+            BinaryOperation operation = _current.Type switch
+            {
+                TokenType.LessThan => BinaryOperation.LessThan,
+                TokenType.LessThanOrEqual => BinaryOperation.LessThanOrEqual,
+                TokenType.GreaterThan => BinaryOperation.GreaterThan,
+                _ => BinaryOperation.GreaterThanOrEqual,
+            };
+            Advance();
+            expression = new BinaryOperationExpression(expression, operation, ParseAdditiveExpression());
+        }
+
+        return expression;
+    }
+
     private Expression ParseAdditiveExpression()
     {
         Expression expression = ParseMultiplicativeExpression();
@@ -244,19 +312,12 @@ public class Parser
         return expression;
     }
 
-    /// <summary>
-    /// Разбирает операторы умножения и деления.
-    /// Правило:
-    ///     multiplicative_expression = unary_expression, { ( "*" | "/" ), unary_expression } ;
-    /// </summary>
     private Expression ParseMultiplicativeExpression()
     {
         Expression expression = ParseUnaryExpression();
         while (_current.Type is TokenType.Multiply or TokenType.Divide)
         {
-            BinaryOperation operation = _current.Type == TokenType.Multiply
-                ? BinaryOperation.Multiply
-                : BinaryOperation.Divide;
+            BinaryOperation operation = _current.Type == TokenType.Multiply ? BinaryOperation.Multiply : BinaryOperation.Divide;
             Advance();
             expression = new BinaryOperationExpression(expression, operation, ParseUnaryExpression());
         }
@@ -264,11 +325,6 @@ public class Parser
         return expression;
     }
 
-    /// <summary>
-    /// Разбирает унарный минус.
-    /// Правило:
-    ///     unary_expression = "-", unary_expression | primary_expression ;
-    /// </summary>
     private Expression ParseUnaryExpression()
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
@@ -278,21 +334,41 @@ public class Parser
             return new UnaryMinusExpression(ParseUnaryExpression());
         }
 
+        if (_current.Type == TokenType.Not)
+        {
+            Advance();
+            return new LogicalNotExpression(ParseUnaryExpression());
+        }
+
         return ParsePrimaryExpression();
     }
 
-    /// <summary>
-    /// Разбирает число, выражение в скобках, переменную или вызов функции.
-    /// Правило:
-    ///     primary_expression = ? IntLiteral ? | "(", expression, ")" | ? Identifier ?, [ argument_list ] ;
-    /// </summary>
     private Expression ParsePrimaryExpression()
     {
         if (_current.Type == TokenType.IntLiteral)
         {
-            LiteralExpression literal = new(_current.Value!.ToInt());
+            int value = _current.Value!.ToInt();
             Advance();
-            return literal;
+            return ParsePostfix(new LiteralExpression(value));
+        }
+
+        if (_current.Type == TokenType.StringLiteral)
+        {
+            string value = _current.Value!.ToString();
+            Advance();
+            return ParsePostfix(new LiteralExpression(value));
+        }
+
+        if (_current.Type is TokenType.True or TokenType.False)
+        {
+            bool value = _current.Type == TokenType.True;
+            Advance();
+            return ParsePostfix(new LiteralExpression(value));
+        }
+
+        if (_current.Type == TokenType.OpenBracket)
+        {
+            return ParseArrayLiteral();
         }
 
         if (_current.Type == TokenType.OpenParenthesis)
@@ -300,26 +376,109 @@ public class Parser
             Advance();
             Expression expression = ParseExpression();
             Expect(TokenType.CloseParenthesis);
-            return expression;
+            return ParsePostfix(expression);
+        }
+
+        if (_current.Type == TokenType.New)
+        {
+            Advance();
+            string typeName = ParseTypeName();
+            TokenType opening = _current.Type;
+            if (opening is not (TokenType.OpenBracket or TokenType.OpenParenthesis))
+            {
+                throw SyntaxError("После типа массива ожидался размер в квадратных или круглых скобках.");
+            }
+
+            TokenType closing = opening == TokenType.OpenBracket
+                ? TokenType.CloseBracket
+                : TokenType.CloseParenthesis;
+            Advance();
+            Expression size = ParseExpression();
+            Expect(closing);
+            Expression initialValue = DefaultValueExpression(typeName);
+            bool hasExplicitInitializer = false;
+            if (_current.Type == TokenType.Of)
+            {
+                Advance();
+                initialValue = ParseExpression();
+                hasExplicitInitializer = true;
+            }
+
+            return ParsePostfix(new ArrayCreationExpression(typeName, size, initialValue, hasExplicitInitializer));
         }
 
         if (_current.Type == TokenType.Identifier)
         {
-            // Имя, после которого стоит "(", обозначает вызов функции, иначе - переменную.
             string name = ExpectIdentifier();
-            return _current.Type == TokenType.OpenParenthesis
-                ? new FunctionCallExpression(name, ParseArgumentList())
-                : new VariableAccessExpression(name);
+            Expression expression;
+            if (_current.Type == TokenType.OpenParenthesis)
+            {
+                expression = new FunctionCallExpression(name, ParseArgumentList());
+            }
+            else
+            {
+                expression = new VariableAccessExpression(name);
+                if (_current.Type == TokenType.OpenBracket)
+                {
+                    Advance();
+                    Expression sizeOrIndex = ParseExpression();
+                    Expect(TokenType.CloseBracket);
+                    if (_current.Type == TokenType.Of)
+                    {
+                        Advance();
+                        expression = new ArrayCreationExpression(name, sizeOrIndex, ParseExpression());
+                    }
+                    else
+                    {
+                        expression = new ArrayAccessExpression(expression, sizeOrIndex);
+                    }
+                }
+            }
+
+            return ParsePostfix(expression);
         }
 
-        throw SyntaxError("Ожидалось число, скобка, переменная или вызов функции.");
+        throw SyntaxError("Ожидалось выражение.");
     }
 
-    /// <summary>
-    /// Разбирает список аргументов вызова функции.
-    /// Правило:
-    ///     argument_list = "(", [ expression, { ",", expression } ], ")" ;
-    /// </summary>
+    private ArrayLiteralExpression ParseArrayLiteral()
+    {
+        Expect(TokenType.OpenBracket);
+        List<Expression> elements = [];
+        if (_current.Type != TokenType.CloseBracket)
+        {
+            elements.Add(ParseExpression());
+            while (_current.Type == TokenType.Comma)
+            {
+                Advance();
+                elements.Add(ParseExpression());
+            }
+        }
+
+        Expect(TokenType.CloseBracket);
+        return new ArrayLiteralExpression(elements);
+    }
+
+    private Expression ParsePostfix(Expression expression)
+    {
+        while (_current.Type == TokenType.OpenBracket)
+        {
+            Advance();
+            Expression index = ParseExpression();
+            Expect(TokenType.CloseBracket);
+            expression = new ArrayAccessExpression(expression, index);
+        }
+
+        return expression;
+    }
+
+    private Expression DefaultValueExpression(string typeName)
+    {
+        return typeName is "string" ? new LiteralExpression("")
+            : typeName is "bool" ? new LiteralExpression(false)
+            : new LiteralExpression(0);
+    }
+
     private List<Expression> ParseArgumentList()
     {
         List<Expression> arguments = [];
@@ -338,9 +497,6 @@ public class Parser
         return arguments;
     }
 
-    /// <summary>
-    /// Читает идентификатор и возвращает его имя.
-    /// </summary>
     private string ExpectIdentifier()
     {
         if (_current.Type != TokenType.Identifier)
@@ -363,14 +519,35 @@ public class Parser
         Advance();
     }
 
+    private Token PeekNext()
+    {
+        if (!_hasLookahead)
+        {
+            _lookahead = _lexer.ParseToken();
+            _hasLookahead = true;
+            if (_lookahead.Type == TokenType.Error)
+            {
+                throw SyntaxError("Лексическая ошибка.");
+            }
+        }
+
+        return _lookahead;
+    }
+
     private void Advance()
     {
-        _current = _lexer.ParseToken();
+        _current = _hasLookahead ? TakeLookahead() : _lexer.ParseToken();
         _tokenNumber++;
         if (_current.Type == TokenType.Error)
         {
             throw SyntaxError("Лексическая ошибка.");
         }
+    }
+
+    private Token TakeLookahead()
+    {
+        _hasLookahead = false;
+        return _lookahead;
     }
 
     private FormatException SyntaxError(string message)

@@ -6,6 +6,7 @@ namespace Lait.Ast.Declarations;
 public sealed class BuiltinFunction : AbstractFunctionDeclaration
 {
     private readonly Func<IReadOnlyList<int>, int> _implementation;
+    private readonly Func<IReadOnlyList<object?>, object?>? _valueImplementation;
 
     public BuiltinFunction(
         string name,
@@ -16,6 +17,22 @@ public sealed class BuiltinFunction : AbstractFunctionDeclaration
     {
         Parameters = parameters;
         _implementation = implementation;
+    }
+
+    public BuiltinFunction(
+        string name,
+        IReadOnlyList<string> parameters,
+        string resultTypeName,
+        Func<IReadOnlyList<object?>, object?> implementation)
+        : base(name, resultTypeName != "void", resultTypeName)
+    {
+        Parameters = parameters;
+        _implementation = arguments =>
+        {
+            object? result = implementation(arguments.Cast<object?>().ToArray());
+            return result is int value ? value : 0;
+        };
+        _valueImplementation = implementation;
     }
 
     /// <summary>
@@ -31,6 +48,18 @@ public sealed class BuiltinFunction : AbstractFunctionDeclaration
     public int Invoke(IReadOnlyList<int> arguments)
     {
         return _implementation(arguments);
+    }
+
+    public object? InvokeValues(IReadOnlyList<object?> arguments)
+    {
+        if (_valueImplementation is not null)
+        {
+            return _valueImplementation(arguments);
+        }
+
+        return _implementation(arguments.Select(value => value is int intValue
+            ? intValue
+            : throw new InvalidOperationException($"Функция '{Name}' ожидает целое число.")).ToArray());
     }
 
     /// <summary>

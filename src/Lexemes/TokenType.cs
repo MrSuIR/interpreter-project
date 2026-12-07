@@ -6,6 +6,9 @@ namespace Lait.Lexemes;
 public enum TokenType
 {
     Bool,
+    Type,
+    Array,
+    Of,
     Else,
     False,
     Func,
@@ -18,6 +21,7 @@ public enum TokenType
     True,
     Void,
     While,
+    Break,
 
     Identifier,
     IntLiteral,

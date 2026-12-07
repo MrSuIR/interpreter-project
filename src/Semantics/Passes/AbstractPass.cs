@@ -49,6 +49,35 @@ public abstract class AbstractPass : IAstVisitor
         expression.Right.Accept(this);
     }
 
+    public virtual void Visit(ArrayAccessExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        expression.Array.Accept(this);
+        expression.Index.Accept(this);
+    }
+
+    public virtual void Visit(ArrayLiteralExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        foreach (Expression element in expression.Elements)
+        {
+            element.Accept(this);
+        }
+    }
+
+    public virtual void Visit(ArrayCreationExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        expression.Size.Accept(this);
+        expression.InitialValue.Accept(this);
+    }
+
+    public virtual void Visit(LogicalNotExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        expression.Operand.Accept(this);
+    }
+
     public virtual void Visit(ExpressionStatement statement)
     {
         statement.Expression.Accept(this);
@@ -73,6 +102,25 @@ public abstract class AbstractPass : IAstVisitor
         statement.Value?.Accept(this);
     }
 
+    public virtual void Visit(IfStatement statement)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        statement.Condition.Accept(this);
+        statement.ThenBranch.Accept(this);
+        statement.ElseBranch?.Accept(this);
+    }
+
+    public virtual void Visit(WhileStatement statement)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        statement.Condition.Accept(this);
+        statement.Body.Accept(this);
+    }
+
+    public virtual void Visit(BreakStatement statement)
+    {
+    }
+
     public virtual void Visit(FunctionDeclaration declaration)
     {
         foreach (ParameterDeclaration parameter in declaration.Parameters)
@@ -94,9 +142,18 @@ public abstract class AbstractPass : IAstVisitor
 
     public virtual void Visit(ProgramNode program)
     {
+        foreach (TypeDeclaration type in program.Types)
+        {
+            type.Accept(this);
+        }
+
         foreach (FunctionDeclaration function in program.Functions)
         {
             function.Accept(this);
         }
+    }
+
+    public virtual void Visit(TypeDeclaration declaration)
+    {
     }
 }

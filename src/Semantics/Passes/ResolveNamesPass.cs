@@ -24,6 +24,12 @@ public sealed class ResolveNamesPass : AbstractPass
     /// Переменные и параметры, видимые в текущей области видимости.
     /// </summary>
     private SymbolsTable _variables = new(parent: null);
+    private readonly Dictionary<string, TypeDeclaration> _types = new(StringComparer.Ordinal)
+    {
+        ["int"] = new TypeDeclaration("int", ""),
+        ["string"] = new TypeDeclaration("string", ""),
+        ["bool"] = new TypeDeclaration("bool", ""),
+    };
 
     public ResolveNamesPass(IReadOnlyDictionary<string, BuiltinFunction> builtins)
     {
@@ -35,6 +41,14 @@ public sealed class ResolveNamesPass : AbstractPass
 
     public override void Visit(ProgramNode program)
     {
+        foreach (TypeDeclaration type in program.Types)
+        {
+            if (!_types.TryAdd(type.Name, type))
+            {
+                throw new FormatException($"Тип '{type.Name}' уже объявлен.");
+            }
+        }
+
         // Функции видны во всей программе, поэтому объявляем их до обхода тел.
         foreach (FunctionDeclaration function in program.Functions)
         {
@@ -49,6 +63,18 @@ public sealed class ResolveNamesPass : AbstractPass
         }
 
         base.Visit(program);
+    }
+
+    public override void Visit(TypeDeclaration declaration)
+    {
+        string elementType = declaration.ElementTypeName.EndsWith("[]", StringComparison.Ordinal)
+            ? declaration.ElementTypeName[..^2]
+            : declaration.ElementTypeName;
+        if (elementType is not ("int" or "string" or "bool") &&
+            !_types.ContainsKey(elementType))
+        {
+            throw new FormatException($"Неизвестный тип '{declaration.ElementTypeName}'.");
+        }
     }
 
     public override void Visit(FunctionDeclaration declaration)

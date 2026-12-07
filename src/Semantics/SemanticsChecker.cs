@@ -19,6 +19,7 @@ public class SemanticsChecker
         [
             new ResolveNamesPass(builtins),
             new CheckContextSensitiveRulesPass(),
+            new ResolveTypesPass(),
         ];
     }
 

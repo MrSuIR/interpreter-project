@@ -21,6 +21,14 @@ public interface IAstVisitor
 
     void Visit(AssignmentExpression expression);
 
+    void Visit(ArrayAccessExpression expression);
+
+    void Visit(ArrayLiteralExpression expression);
+
+    void Visit(ArrayCreationExpression expression);
+
+    void Visit(LogicalNotExpression expression);
+
     void Visit(ExpressionStatement statement);
 
     void Visit(BlockStatement statement);
@@ -29,6 +37,12 @@ public interface IAstVisitor
 
     void Visit(ReturnStatement statement);
 
+    void Visit(IfStatement statement);
+
+    void Visit(WhileStatement statement);
+
+    void Visit(BreakStatement statement);
+
     void Visit(FunctionDeclaration declaration);
 
     void Visit(ParameterDeclaration declaration);
@@ -36,4 +50,6 @@ public interface IAstVisitor
     void Visit(VariableDeclaration declaration);
 
     void Visit(ProgramNode program);
+
+    void Visit(TypeDeclaration declaration);
 }

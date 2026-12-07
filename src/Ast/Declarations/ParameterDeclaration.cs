@@ -6,7 +6,12 @@ namespace Lait.Ast.Declarations;
 public sealed class ParameterDeclaration : AbstractVariableDeclaration
 {
     public ParameterDeclaration(string name)
-        : base(name)
+        : this(name, "int")
+    {
+    }
+
+    public ParameterDeclaration(string name, string typeName)
+        : base(name, typeName)
     {
     }
 

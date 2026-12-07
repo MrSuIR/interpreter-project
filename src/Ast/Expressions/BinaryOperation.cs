@@ -24,4 +24,13 @@ public enum BinaryOperation
     /// Целочисленное деление.
     /// </summary>
     Divide,
+
+    Equal,
+    NotEqual,
+    LessThan,
+    LessThanOrEqual,
+    GreaterThan,
+    GreaterThanOrEqual,
+    And,
+    Or,
 }

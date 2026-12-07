@@ -8,7 +8,12 @@ namespace Lait.Ast.Declarations;
 public sealed class VariableDeclaration : AbstractVariableDeclaration
 {
     public VariableDeclaration(string name, Expression initialValue)
-        : base(name)
+        : this(name, "int", initialValue)
+    {
+    }
+
+    public VariableDeclaration(string name, string typeName, Expression initialValue)
+        : base(name, typeName)
     {
         InitialValue = initialValue;
     }

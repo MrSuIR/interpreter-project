@@ -11,6 +11,9 @@ public class Lexer
     private static readonly Dictionary<string, TokenType> Keywords = new()
     {
         { "bool", TokenType.Bool },
+        { "type", TokenType.Type },
+        { "array", TokenType.Array },
+        { "of", TokenType.Of },
         { "else", TokenType.Else },
         { "false", TokenType.False },
         { "func", TokenType.Func },
@@ -23,6 +26,7 @@ public class Lexer
         { "true", TokenType.True },
         { "void", TokenType.Void },
         { "while", TokenType.While },
+        { "break", TokenType.Break },
     };
 
     private static readonly Dictionary<char, char> EscapeSequences = new()

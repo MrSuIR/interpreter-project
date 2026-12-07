@@ -8,9 +8,19 @@ namespace Lait.Ast;
 public sealed class ProgramNode : AstNode
 {
     public ProgramNode(IReadOnlyList<FunctionDeclaration> functions)
+        : this([], functions)
     {
+    }
+
+    public ProgramNode(
+        IReadOnlyList<TypeDeclaration> types,
+        IReadOnlyList<FunctionDeclaration> functions)
+    {
+        Types = types;
         Functions = functions;
     }
+
+    public IReadOnlyList<TypeDeclaration> Types { get; }
 
     public IReadOnlyList<FunctionDeclaration> Functions { get; }
 

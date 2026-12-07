@@ -20,6 +20,7 @@ public sealed class CheckContextSensitiveRulesPass : AbstractPass
     /// Функция, тело которой проверяется сейчас.
     /// </summary>
     private FunctionDeclaration? _function;
+    private int _loopDepth;
 
     public override void Visit(ProgramNode program)
     {
@@ -82,12 +83,41 @@ public sealed class CheckContextSensitiveRulesPass : AbstractPass
 
     public override void Visit(AssignmentExpression expression)
     {
-        if (expression.Left is not VariableAccessExpression)
+        if (expression.Left is not (VariableAccessExpression or ArrayAccessExpression))
         {
             throw new FormatException("Слева от присваивания должна стоять переменная.");
         }
 
         base.Visit(expression);
+    }
+
+    public override void Visit(WhileStatement statement)
+    {
+        statement.Condition.Accept(this);
+        _loopDepth++;
+        try
+        {
+            statement.Body.Accept(this);
+        }
+        finally
+        {
+            _loopDepth--;
+        }
+    }
+
+    public override void Visit(IfStatement statement)
+    {
+        statement.Condition.Accept(this);
+        statement.ThenBranch.Accept(this);
+        statement.ElseBranch?.Accept(this);
+    }
+
+    public override void Visit(BreakStatement statement)
+    {
+        if (_loopDepth == 0)
+        {
+            throw new FormatException("Инструкция break должна находиться внутри цикла.");
+        }
     }
 
     private void CheckCall(FunctionCallExpression call, bool requiresResult)

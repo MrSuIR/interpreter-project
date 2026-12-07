@@ -6,11 +6,26 @@ namespace Lait.Ast.Expressions;
 public sealed class LiteralExpression : Expression
 {
     public LiteralExpression(int value)
+        : this((object)value)
+    {
+    }
+
+    public LiteralExpression(string value)
+        : this((object)value)
+    {
+    }
+
+    public LiteralExpression(bool value)
+        : this((object)value)
+    {
+    }
+
+    public LiteralExpression(object value)
     {
         Value = value;
     }
 
-    public int Value { get; }
+    public object Value { get; }
 
     public override void Accept(IAstVisitor visitor)
     {

@@ -18,6 +18,17 @@ public sealed class FunctionDeclaration : AbstractFunctionDeclaration
         Body = body;
     }
 
+    public FunctionDeclaration(
+        string name,
+        IReadOnlyList<ParameterDeclaration> parameters,
+        string resultTypeName,
+        BlockStatement body)
+        : base(name, resultTypeName != "void", resultTypeName)
+    {
+        Parameters = parameters;
+        Body = body;
+    }
+
     public IReadOnlyList<ParameterDeclaration> Parameters { get; }
 
     public BlockStatement Body { get; }

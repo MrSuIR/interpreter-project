@@ -5,10 +5,13 @@ namespace Lait.Ast.Declarations;
 /// </summary>
 public abstract class AbstractVariableDeclaration : Declaration
 {
-    protected AbstractVariableDeclaration(string name)
+    protected AbstractVariableDeclaration(string name, string typeName = "int")
     {
         Name = name;
+        TypeName = typeName;
     }
 
     public string Name { get; }
+
+    public string TypeName { get; }
 }
