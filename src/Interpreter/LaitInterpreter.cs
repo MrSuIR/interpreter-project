@@ -30,7 +30,7 @@ public class LaitInterpreter
         ProgramNode program = parser.ParseProgram();
 
         // 2. Проверка программы и установка атрибутов AST.
-        SemanticsChecker checker = new(_builtins.AllFunctions);
+        SemanticsChecker checker = new(_builtins.Functions);
         checker.Check(program);
 
         // 3. Исполнение программы.

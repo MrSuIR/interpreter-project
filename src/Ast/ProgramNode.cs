@@ -7,6 +7,8 @@ namespace Lait.Ast;
 /// </summary>
 public sealed class ProgramNode : AstNode
 {
+    public const string EntryPointName = "main";
+
     public ProgramNode(IReadOnlyList<FunctionDeclaration> functions)
         : this([], functions)
     {

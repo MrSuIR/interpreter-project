@@ -11,16 +11,11 @@ namespace Lait.Semantics;
 /// <exception cref="FormatException">Бросается при нарушении правил проверки программы.</exception>
 public class SemanticsChecker
 {
-    private readonly AbstractPass[] _passes;
+    private readonly IReadOnlyDictionary<string, BuiltinFunction> _builtins;
 
     public SemanticsChecker(IReadOnlyDictionary<string, BuiltinFunction> builtins)
     {
-        _passes =
-        [
-            new ResolveNamesPass(builtins),
-            new CheckContextSensitiveRulesPass(),
-            new ResolveTypesPass(),
-        ];
+        _builtins = builtins;
     }
 
     /// <summary>
@@ -30,10 +25,9 @@ public class SemanticsChecker
     {
         try
         {
-            foreach (AbstractPass pass in _passes)
-            {
-                program.Accept(pass);
-            }
+            program.Accept(new ResolveNamesPass(_builtins));
+            program.Accept(new CheckContextSensitiveRulesPass());
+            program.Accept(new ResolveTypesPass());
         }
         catch (InsufficientExecutionStackException)
         {

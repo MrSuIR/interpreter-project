@@ -1,26 +1,24 @@
+using ValueType = Lait.Runtime.ValueType;
+
 namespace Lait.Ast.Expressions;
 
 public sealed class ArrayCreationExpression : Expression
 {
     public ArrayCreationExpression(
-        string arrayTypeName,
+        ValueType type,
         Expression size,
-        Expression initialValue,
-        bool hasExplicitInitializer = true)
+        Expression? initialValue)
     {
-        ArrayTypeName = arrayTypeName;
+        Type = type;
         Size = size;
         InitialValue = initialValue;
-        HasExplicitInitializer = hasExplicitInitializer;
     }
 
-    public string ArrayTypeName { get; }
+    public ValueType Type { get; set; }
 
     public Expression Size { get; }
 
-    public Expression InitialValue { get; }
-
-    public bool HasExplicitInitializer { get; }
+    public Expression? InitialValue { get; }
 
     public override void Accept(IAstVisitor visitor)
     {

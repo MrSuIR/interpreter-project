@@ -1,158 +1,221 @@
 using System.Globalization;
 
 using Lait.Ast.Declarations;
+using Lait.Runtime;
+
+using ValueType = Lait.Runtime.ValueType;
 
 namespace Lait.Execution;
 
-/// <summary>Встроенные функции языка и функции расширений строк и массивов.</summary>
+/// <summary>
+/// Объект, предоставляющий доступ к встроенным функциям языка.
+/// </summary>
 public class Builtins
 {
     public Builtins(IEnvironment environment)
     {
-        List<BuiltinFunction> core =
+        List<BuiltinFunction> functions =
         [
             new(
-                "print",
-                ["value"],
-                "void",
+                "print", // print(value: int): void - выводит целое число в десятичной записи и завершает строку
+                [new("value", ValueType.Int)],
+                ValueType.Void,
                 arguments =>
                 {
-                    environment.WriteLine(FormatValue(arguments[0]));
-                    return null;
+                    environment.WriteLine(arguments[0].ToString());
+                    return Value.Void;
+                },
+                type => type == ValueType.Float ? null : ValueType.Void),
+
+            new(
+                "printFloat", // printFloat(value: float): void - выводит число с шестью цифрами после точки
+                [new("value", ValueType.Float)],
+                ValueType.Void,
+                arguments =>
+                {
+                    environment.WriteLine(arguments[0].AsFloat().ToString("F6", CultureInfo.InvariantCulture));
+                    return Value.Void;
                 }),
-            new("readInt", [], true, _ => ReadInteger(environment)),
-            new("abs", ["value"], true, arguments => Math.Abs(arguments[0])),
-            new("min", ["left", "right"], true, arguments => Math.Min(arguments[0], arguments[1])),
-            new("max", ["left", "right"], true, arguments => Math.Max(arguments[0], arguments[1])),
+
+            new(
+                "readInt", // readInt(): int - читает одну строку ввода и возвращает целое число
+                [],
+                ValueType.Int,
+                _ => new Value(ReadInteger(environment))),
+
+            new(
+                "readFloat", // readFloat(): float - читает одну строку ввода и возвращает число с плавающей точкой
+                [],
+                ValueType.Float,
+                _ => new Value(ReadFloat(environment))),
+
+            new(
+                "abs", // abs(value: int): int - возвращает модуль числа
+                [new("value", ValueType.Int)],
+                ValueType.Int,
+                arguments => new Value(Math.Abs(arguments[0].AsInt()))),
+
+            new(
+                "min", // min(left: int, right: int): int - возвращает меньшее из двух чисел
+                [new("left", ValueType.Int), new("right", ValueType.Int)],
+                ValueType.Int,
+                arguments => new Value(Math.Min(arguments[0].AsInt(), arguments[1].AsInt()))),
+
+            new(
+                "max", // max(left: int, right: int): int - возвращает большее из двух чисел
+                [new("left", ValueType.Int), new("right", ValueType.Int)],
+                ValueType.Int,
+                arguments => new Value(Math.Max(arguments[0].AsInt(), arguments[1].AsInt()))),
+
+            new(
+                "toFloat", // toFloat(value: int): float - возвращает то же число в типе float
+                [new("value", ValueType.Int)],
+                ValueType.Float,
+                arguments => new Value((double)arguments[0].AsInt())),
+
+            new(
+                "toInt", // toInt(value: float): int - отбрасывает дробную часть числа в сторону нуля
+                [new("value", ValueType.Float)],
+                ValueType.Int,
+                arguments => arguments[0].GetValueType() == ValueType.String
+                    ? new Value(ParseInteger(arguments[0].AsString()))
+                    : new Value(TruncateToInteger(arguments[0].AsFloat())),
+                type => type == ValueType.Float || type == ValueType.String ? ValueType.Int : null),
+
+            new(
+                "readString",
+                [],
+                ValueType.String,
+                _ => new Value(environment.ReadLine()
+                ?? throw new InvalidOperationException("readString(): достигнут конец ввода."))),
+
+            new(
+                "concat",
+                [new("left", ValueType.String), new("right", ValueType.String)],
+                ValueType.String,
+                args => new Value(args[0].AsString() + args[1].AsString())),
+
+            new(
+                "substring",
+                [new("text", ValueType.String), new("start", ValueType.Int), new("length", ValueType.Int)],
+                ValueType.String,
+                args => Substring(args[0].AsString(), args[1].AsInt(), args[2].AsInt())),
+
+            new(
+                "size",
+                [new("value", ValueType.String)],
+                ValueType.Int,
+                args => new Value(args[0].GetValueType() == ValueType.String
+                    ? args[0].AsString().Length : args[0].AsArray().Elements.Length),
+                type => type == ValueType.String || type.ElementType is not null ? ValueType.Int : null),
+
+            new(
+                "copy",
+                [new("value", ValueType.Unspecified.ArrayOf())],
+                ValueType.Unspecified.ArrayOf(),
+                args => ArrayValue.Copy(args[0]),
+                type => type.ElementType is null ? null : type),
+
+            new(
+                "stringLength",
+                [new("value", ValueType.String)],
+                ValueType.Int,
+                args => new Value(args[0].AsString().Length)),
+
+            new(
+                "arrayLength",
+                [new("value", ValueType.Unspecified.ArrayOf())],
+                ValueType.Int,
+                args => new Value(args[0].AsArray().Elements.Length)),
+
+            new(
+                "toString",
+                [new("value", ValueType.Int)],
+                ValueType.String,
+                args => new Value(args[0].ToString()),
+                _ => ValueType.String),
+
+            new(
+                "intToString",
+                [new("value", ValueType.Int)],
+                ValueType.String,
+                args => new Value(args[0].ToString())),
+
+            new(
+                "stringToInt",
+                [new("value", ValueType.String)],
+                ValueType.Int,
+                args => new Value(ParseInteger(args[0].AsString()))),
+
+            new(
+                "chr",
+                [new("value", ValueType.Int)],
+                ValueType.String,
+                args => Character(args[0].AsInt())),
+
+            new(
+                "ord",
+                [new("value", ValueType.String)],
+                ValueType.Int,
+                args => CharacterCode(args[0].AsString())),
         ];
 
-        Functions = core.ToDictionary(function => function.Name);
-
-        List<BuiltinFunction> extensions =
-        [
-            new("readString", [], "string", _ => environment.ReadLine() ?? throw new InvalidOperationException("readString(): достигнут конец ввода.")),
-            new("readLine", [], "string", _ => environment.ReadLine() ?? throw new InvalidOperationException("readLine(): достигнут конец ввода.")),
-            new("concat", ["left", "right"], "string", arguments => AsString(arguments[0]) + AsString(arguments[1])),
-            new("size", ["value"], "int", arguments => arguments[0] switch
-            {
-                string text => text.Length,
-                ArrayValue array => array.Elements.Count,
-                _ => throw new InvalidOperationException("size(): ожидалась строка или массив."),
-            }),
-            new("length", ["value"], "int", arguments => arguments[0] switch
-            {
-                string text => text.Length,
-                ArrayValue array => array.Elements.Count,
-                _ => throw new InvalidOperationException("length(): ожидалась строка или массив."),
-            }),
-            new("stringLength", ["value"], "int", arguments => AsString(arguments[0]).Length),
-            new("arrayLength", ["value"], "int", arguments => arguments[0] is ArrayValue array
-                ? array.Elements.Count
-                : throw new InvalidOperationException("arrayLength(): ожидался массив.")),
-            new("substring", ["value", "start", "length"], "string", arguments =>
-            {
-                string text = AsString(arguments[0]);
-                int start = AsInt(arguments[1]);
-                int length = AsInt(arguments[2]);
-                if (start < 0 || length < 0 || start > text.Length - length)
-                {
-                    throw new InvalidOperationException("substring(): индекс вне диапазона.");
-                }
-
-                return text.Substring(start, length);
-            }),
-            new("chr", ["value"], "string", arguments =>
-            {
-                int code = AsInt(arguments[0]);
-                if (code < 0 || code > 0x10FFFF || code is >= 0xD800 and <= 0xDFFF)
-                {
-                    throw new InvalidOperationException($"Недопустимый код символа {code}.");
-                }
-
-                return char.ConvertFromUtf32(code);
-            }),
-            new("ord", ["value"], "int", arguments =>
-            {
-                string text = AsString(arguments[0]);
-                if (text.Length == 0)
-                {
-                    return -1;
-                }
-
-                return text.Length > 1 && char.IsHighSurrogate(text[0]) && char.IsLowSurrogate(text[1])
-                    ? char.ConvertToUtf32(text, 0)
-                    : text[0];
-            }),
-            new("toInt", ["value"], "int", arguments => ParseInteger(AsString(arguments[0]))),
-            new("stringToInt", ["value"], "int", arguments => ParseInteger(AsString(arguments[0]))),
-            new("parseInt", ["value"], "int", arguments => ParseInteger(AsString(arguments[0]))),
-            new("strToInt", ["value"], "int", arguments => ParseInteger(AsString(arguments[0]))),
-            new("toString", ["value"], "string", arguments => FormatValue(arguments[0])),
-            new("intToString", ["value"], "string", arguments => AsInt(arguments[0]).ToString(CultureInfo.InvariantCulture)),
-            new("intToStr", ["value"], "string", arguments => AsInt(arguments[0]).ToString(CultureInfo.InvariantCulture)),
-            new("numberToString", ["value"], "string", arguments => AsInt(arguments[0]).ToString(CultureInfo.InvariantCulture)),
-            new("copy", ["value"], "array", arguments => CloneArray(arguments[0])),
-            new("copyArray", ["value"], "array", arguments => CloneArray(arguments[0])),
-        ];
-
-        AllFunctions = core.Concat(extensions).ToDictionary(function => function.Name);
+        Dictionary<string, BuiltinFunction> table = functions.ToDictionary(function => function.Name);
+        AddAliases(table, "size", "length");
+        AddAliases(table, "copy", "copyArray");
+        AddAliases(table, "readString", "readLine");
+        AddAliases(table, "intToString", "intToStr", "numberToString");
+        AddAliases(table, "stringToInt", "parseInt", "strToInt");
+        Functions = table;
     }
 
-    /// <summary>Совместимый с предыдущей версией набор числовых функций.</summary>
+    /// <summary>
+    /// Встроенные функции языка по именам.
+    /// </summary>
     public IReadOnlyDictionary<string, BuiltinFunction> Functions { get; }
 
-    /// <summary>Полный набор, используемый интерпретатором.</summary>
-    public IReadOnlyDictionary<string, BuiltinFunction> AllFunctions { get; }
-
-    private static string FormatValue(object? value)
+    private static void AddAliases(Dictionary<string, BuiltinFunction> table, string name, params string[] aliases)
     {
-        return value switch
+        BuiltinFunction original = table[name];
+        foreach (string alias in aliases)
         {
-            null => string.Empty,
-            string text => text,
-            int number => number.ToString(CultureInfo.InvariantCulture),
-            bool boolean => boolean ? "true" : "false",
-            ArrayValue array => "[" + string.Join(", ", array.Elements.Select(FormatValue)) + "]",
-            _ => value.ToString() ?? string.Empty,
-        };
+            table.Add(alias, new BuiltinFunction(
+                alias,
+                original.Parameters,
+                original.ResultType,
+                original.Invoke,
+                original.UnarySignature));
+        }
     }
 
-    private static string AsString(object? value) => value as string
-        ?? throw new InvalidOperationException("Ожидалась строка.");
-
-    private static int AsInt(object? value) => value is int number
-        ? number
-        : throw new InvalidOperationException("Ожидалось целое число.");
-
-    private static int ReadInteger(IEnvironment environment)
+    private static Value Substring(string text, int start, int length)
     {
-        string? line = environment.ReadLine();
-        if (line is null)
+        if (start < 0 || length < 0 || start > text.Length - length)
         {
-            throw new InvalidOperationException("readInt(): достигнут конец ввода.");
+            throw new InvalidOperationException("substring(): индекс вне диапазона.");
         }
 
-        string text = line.Trim(' ', '\t');
-        int start = text.Length > 0 && text[0] is '+' or '-' ? 1 : 0;
-        if (start == text.Length)
+        return new Value(text.Substring(start, length));
+    }
+
+    private static Value Character(int code)
+    {
+        if (!System.Text.Rune.IsValid(code))
         {
-            throw new InvalidOperationException("readInt(): ожидалось целое число.");
+            throw new InvalidOperationException("Недопустимый код символа.");
         }
 
-        for (int index = start; index < text.Length; index++)
+        return new Value(char.ConvertFromUtf32(code));
+    }
+
+    private static Value CharacterCode(string text)
+    {
+        if (text.Length == 0)
         {
-            if (!char.IsAsciiDigit(text[index]))
-            {
-                throw new InvalidOperationException("readInt(): неверный формат целого числа.");
-            }
+            return new Value(-1);
         }
 
-        if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value))
-        {
-            throw new InvalidOperationException("readInt(): число вне диапазона int.");
-        }
-
-        return value;
+        return new Value(char.IsSurrogatePair(text, 0) ? char.ConvertToUtf32(text, 0) : text[0]);
     }
 
     private static int ParseInteger(string text)
@@ -171,13 +234,96 @@ public class Builtins
             : value >= 2147483647L ? int.MaxValue : (int)value;
     }
 
-    private static ArrayValue CloneArray(object? value)
+    private static int ReadInteger(IEnvironment environment)
     {
-        if (value is not ArrayValue array)
+        string text = ReadNumberLine(environment, "readInt");
+        int start = text.Length > 0 && text[0] is '+' or '-' ? 1 : 0;
+        if (start == text.Length)
         {
-            throw new InvalidOperationException("copy(): ожидался массив.");
+            throw new InvalidOperationException("readInt(): ожидалось целое число.");
         }
 
-        return new ArrayValue(array.ElementTypeName, array.Elements.Select(element => element is ArrayValue nested ? CloneArray(nested) : element));
+        if (SkipDigits(text, start) != text.Length)
+        {
+            throw new InvalidOperationException("readInt(): неверный формат целого числа.");
+        }
+
+        if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value))
+        {
+            throw new InvalidOperationException("readInt(): число вне диапазона int.");
+        }
+
+        return value;
+    }
+
+    private static double ReadFloat(IEnvironment environment)
+    {
+        string text = ReadNumberLine(environment, "readFloat");
+        int start = text.Length > 0 && text[0] is '+' or '-' ? 1 : 0;
+        if (start == text.Length)
+        {
+            throw new InvalidOperationException("readFloat(): ожидалось число.");
+        }
+
+        // Допустимы цифры целой части и необязательная дробная часть: точка и хотя бы одна цифра.
+        int end = SkipDigits(text, start);
+        bool hasIntegerPart = end > start;
+        if (hasIntegerPart && end < text.Length && text[end] == '.')
+        {
+            int fractionStart = end + 1;
+            end = SkipDigits(text, fractionStart);
+            hasIntegerPart = end > fractionStart;
+        }
+
+        if (!hasIntegerPart || end != text.Length)
+        {
+            throw new InvalidOperationException("readFloat(): неверный формат числа.");
+        }
+
+        double value = double.Parse(
+            text,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture);
+        if (!double.IsFinite(value))
+        {
+            throw new InvalidOperationException("readFloat(): число вне диапазона float.");
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// Читает строку ввода и убирает начальные и конечные пробелы и табуляции.
+    /// </summary>
+    private static string ReadNumberLine(IEnvironment environment, string functionName)
+    {
+        string line = environment.ReadLine()
+            ?? throw new InvalidOperationException($"{functionName}(): достигнут конец ввода.");
+        return line.Trim(' ', '\t');
+    }
+
+    /// <summary>
+    /// Возвращает позицию первого символа, не являющегося десятичной цифрой, начиная с указанной.
+    /// </summary>
+    private static int SkipDigits(string text, int start)
+    {
+        int index = start;
+        while (index < text.Length && char.IsAsciiDigit(text[index]))
+        {
+            index++;
+        }
+
+        return index;
+    }
+
+    private static int TruncateToInteger(double value)
+    {
+        // Отбрасывание дробной части даёт int, только если число строго между этими границами.
+        if (value <= -2147483649.0 || value >= 2147483648.0)
+        {
+            throw new InvalidOperationException("toInt(): число вне диапазона int.");
+        }
+
+        return (int)value;
     }
 }

@@ -1,192 +1,181 @@
-using Lait.Ast;
+using System.Runtime.CompilerServices;
+
 using Lait.Ast.Declarations;
 using Lait.Ast.Expressions;
 using Lait.Ast.Statements;
+using Lait.Runtime;
+
+using ValueType = Lait.Runtime.ValueType;
 
 namespace Lait.Semantics.Passes;
 
-/// <summary>Проверяет совместимость типов выражений, переменных и вызовов.</summary>
+/// <summary>
+/// Проход по AST выполняет две задачи:
+///  1. Вычислить типы выражений.
+///  2. Проверить корректность программы с точки зрения совместимости типов.
+/// </summary>
+/// <remarks>
+/// Выполняется после проверки контекстно-зависимых правил, поэтому число аргументов вызовов уже проверено,
+///  а вызовы функций без результата встречаются только как целые инструкции.
+/// </remarks>
 public sealed class ResolveTypesPass : AbstractPass
 {
-    private readonly Dictionary<string, TypeDeclaration> _types = new(StringComparer.Ordinal);
-    private readonly Dictionary<Expression, string> _expressionTypes = new();
+    /// <summary>
+    /// Функция, тело которой проверяется сейчас.
+    /// </summary>
     private FunctionDeclaration? _function;
 
-    public override void Visit(ProgramNode program)
-    {
-        foreach (TypeDeclaration type in program.Types)
-        {
-            _types[type.Name] = type;
-        }
-
-        base.Visit(program);
-    }
-
+    /// <summary>
+    /// Литерал всегда имеет определённый тип.
+    /// </summary>
     public override void Visit(LiteralExpression expression)
     {
-        _expressionTypes[expression] = expression.Value switch
-        {
-            int => "int",
-            string => "string",
-            bool => "bool",
-            _ => "unknown",
-        };
+        expression.ResultType = expression.Value.GetValueType();
     }
 
-    public override void Visit(VariableAccessExpression expression)
-    {
-        _expressionTypes[expression] = expression.Variable.TypeName;
-    }
-
+    /// <summary>
+    /// Выполняет проверки типов для бинарных операций по таблице "Типы операндов" спецификации.
+    /// </summary>
     public override void Visit(BinaryOperationExpression expression)
     {
         base.Visit(expression);
-        string left = GetType(expression.Left);
-        string right = GetType(expression.Right);
-        string result = expression.Operation switch
+
+        ValueType left = expression.Left.ResultType;
+        ValueType right = expression.Right.ResultType;
+        ValueType? resultType = GetBinaryOperationResultType(expression.Operation, left, right);
+        if (resultType is null)
         {
-            BinaryOperation.Add when left == "int" && right == "int" => "int",
-            BinaryOperation.Add when left == "string" && right == "string" => "string",
-            BinaryOperation.Subtract or BinaryOperation.Multiply or BinaryOperation.Divide
-                when left == "int" && right == "int" => "int",
-            BinaryOperation.Equal or BinaryOperation.NotEqual when AreCompatible(left, right) => "bool",
-            BinaryOperation.LessThan or BinaryOperation.LessThanOrEqual
-                or BinaryOperation.GreaterThan or BinaryOperation.GreaterThanOrEqual
-                when left == right && (left is "int" or "string") => "bool",
-            BinaryOperation.And or BinaryOperation.Or when left == right && (left is "bool" or "int") => "bool",
-            _ => throw TypeError($"Операция '{GetSymbol(expression.Operation)}' недопустима для типов {left} и {right}."),
-        };
-        _expressionTypes[expression] = result;
+            throw new FormatException(
+                $"Операция '{GetSymbol(expression.Operation)}' недопустима для типов {left.GetName()} и {right.GetName()}.");
+        }
+
+        expression.ResultType = resultType;
     }
 
+    /// <summary>
+    /// Унарный минус применяется к числам и возвращает число того же типа.
+    /// </summary>
     public override void Visit(UnaryMinusExpression expression)
     {
         base.Visit(expression);
-        if (GetType(expression.Operand) != "int")
+
+        ValueType operandType = expression.Operand.ResultType;
+        if (operandType != ValueType.Int && operandType != ValueType.Float)
         {
-            throw TypeError("Унарный минус требует значение типа int.");
+            throw new FormatException($"Операция '-' недопустима для типа {operandType.GetName()}.");
         }
 
-        _expressionTypes[expression] = "int";
+        expression.ResultType = operandType;
     }
 
+    /// <summary>
+    /// Логическое отрицание применяется к булеву значению.
+    /// </summary>
     public override void Visit(LogicalNotExpression expression)
     {
         base.Visit(expression);
-        string type = GetType(expression.Operand);
-        if (type is not ("bool" or "int"))
+
+        CheckResultType(expression.Operand, ValueType.Bool, "Операция '!' требует операнд");
+        expression.ResultType = ValueType.Bool;
+    }
+
+    /// <summary>
+    /// Проверяет соответствие типов параметров функции и аргументов при её вызове.
+    /// </summary>
+    public override void Visit(FunctionCallExpression expression)
+    {
+        base.Visit(expression);
+
+        AbstractFunctionDeclaration function = expression.Function;
+        if (function is BuiltinFunction { UnarySignature: { } signature })
         {
-            throw TypeError("Логическое отрицание требует значение типа bool.");
+            ValueType argument = expression.Arguments[0].ResultType;
+            expression.ResultType = signature(argument) ?? throw new FormatException(
+                $"Функция '{function.Name}' не принимает аргумент типа {argument.GetName()}.");
+            return;
         }
 
-        _expressionTypes[expression] = "bool";
+        for (int index = 0; index < expression.Arguments.Count; index++)
+        {
+            CheckResultType(
+                expression.Arguments[index],
+                function.Parameters[index].Type,
+                $"Аргумент {index + 1} функции '{function.Name}' должен иметь тип");
+        }
+
+        expression.ResultType = function.ResultType;
     }
 
     public override void Visit(ArrayAccessExpression expression)
     {
         base.Visit(expression);
-        if (GetType(expression.Index) != "int")
-        {
-            throw TypeError("Индекс массива должен иметь тип int.");
-        }
-
-        string arrayType = GetType(expression.Array);
-        if (arrayType == "string")
-        {
-            _expressionTypes[expression] = "string";
-            return;
-        }
-
-        if (!IsArrayType(arrayType))
-        {
-            throw TypeError("Индексировать можно только массив или строку.");
-        }
-
-        _expressionTypes[expression] = ElementType(arrayType);
-    }
-
-    public override void Visit(ArrayLiteralExpression expression)
-    {
-        base.Visit(expression);
-        string elementType = expression.Elements.Count == 0 ? "unknown" : GetType(expression.Elements[0]);
-        foreach (Expression element in expression.Elements.Skip(1))
-        {
-            if (!AreCompatible(elementType, GetType(element)))
-            {
-                throw TypeError("Элементы массива должны иметь одинаковый тип.");
-            }
-        }
-
-        _expressionTypes[expression] = elementType == "unknown" ? "array" : elementType + "[]";
+        CheckResultType(expression.Index, ValueType.Int, "Индекс должен иметь тип");
+        ValueType type = expression.Array.ResultType;
+        expression.ResultType = type == ValueType.String ? ValueType.String :
+            type.ElementType ?? throw new FormatException("Индексировать можно только массив или строку.");
     }
 
     public override void Visit(ArrayCreationExpression expression)
     {
         base.Visit(expression);
-        if (GetType(expression.Size) != "int")
+        CheckResultType(expression.Size, ValueType.Int, "Размер массива должен иметь тип");
+        if (expression.InitialValue is not null)
         {
-            throw TypeError("Размер массива должен иметь тип int.");
+            CheckResultType(expression.InitialValue, expression.Type.ElementType!, "Начальное значение должно иметь тип");
         }
 
-        string arrayType = expression.ArrayTypeName;
-        if (!IsArrayType(arrayType))
-        {
-            // Неименованный массив в записи new int[n].
-            arrayType += "[]";
-        }
-
-        string expectedElement = ElementType(arrayType);
-        if (expression.HasExplicitInitializer && !AreCompatible(expectedElement, GetType(expression.InitialValue)))
-        {
-            throw TypeError("Начальное значение элемента массива имеет несовместимый тип.");
-        }
-
-        _expressionTypes[expression] = expression.ArrayTypeName.EndsWith("[]", StringComparison.Ordinal) ||
-            _types.ContainsKey(expression.ArrayTypeName)
-            ? expression.ArrayTypeName
-            : expression.ArrayTypeName + "[]";
+        expression.ResultType = expression.Type;
     }
 
-    public override void Visit(FunctionCallExpression expression)
+    public override void Visit(ArrayLiteralExpression expression)
     {
         base.Visit(expression);
-        AbstractFunctionDeclaration function = expression.Function;
-        for (int index = 0; index < expression.Arguments.Count; index++)
+        ValueType elementType = ValueType.Unspecified;
+        foreach (Expression element in expression.Elements)
         {
-            string? expected = GetBuiltinParameterType(function, index);
-            if (function is FunctionDeclaration userFunction)
-            {
-                expected = userFunction.Parameters[index].TypeName;
-            }
-
-            if (expected is not null && expected != "any" && !AreCompatible(expected, GetType(expression.Arguments[index])))
-            {
-                throw TypeError($"Аргумент {index + 1} функции '{function.Name}' имеет несовместимый тип.");
-            }
+            elementType = CommonType(elementType, element.ResultType)
+                ?? throw new FormatException("Элементы массива должны иметь одинаковый тип.");
         }
 
-        _expressionTypes[expression] = function.ResultTypeName;
+        expression.ResultType = elementType.ArrayOf();
     }
 
+    public override void Visit(VariableAccessExpression expression)
+    {
+        expression.ResultType = expression.Variable.Type;
+    }
+
+    /// <summary>
+    /// Присваивание имеет тип переменной; правая часть должна иметь тот же тип.
+    /// </summary>
     public override void Visit(AssignmentExpression expression)
     {
         base.Visit(expression);
-        string target = GetType(expression.Left);
-        if (!AreCompatible(target, GetType(expression.Right)))
+
+        if (expression.Left is ArrayAccessExpression access && access.Array.ResultType == ValueType.String)
         {
-            throw TypeError("Присваиваемое значение имеет несовместимый тип.");
+            throw new FormatException("Элементы строки нельзя изменять.");
         }
 
-        _expressionTypes[expression] = target;
+        ValueType target = expression.Left.ResultType;
+        string description = expression.Left is VariableAccessExpression variable
+            ? $"Значение, присваиваемое переменной '{variable.Name}', должно иметь тип"
+            : "Значение элемента массива должно иметь тип";
+        CheckResultType(expression.Right, target, description);
+        expression.ResultType = target;
     }
 
+    /// <summary>
+    /// Проверяет тип переменной и тип выражения, которым она инициализируется.
+    /// </summary>
     public override void Visit(VariableDeclaration declaration)
     {
         base.Visit(declaration);
-        if (!AreCompatible(declaration.TypeName, GetType(declaration.InitialValue)))
-        {
-            throw TypeError($"Инициализатор переменной '{declaration.Name}' имеет несовместимый тип.");
-        }
+
+        CheckResultType(
+            declaration.InitialValue,
+            declaration.Type,
+            $"Инициализатор переменной '{declaration.Name}' должен иметь тип");
     }
 
     public override void Visit(FunctionDeclaration declaration)
@@ -195,111 +184,116 @@ public sealed class ResolveTypesPass : AbstractPass
         base.Visit(declaration);
     }
 
+    /// <summary>
+    /// Тип возвращаемого значения совпадает с типом результата функции.
+    /// </summary>
     public override void Visit(ReturnStatement statement)
     {
         base.Visit(statement);
-        if (statement.Value is not null && _function is not null &&
-            !AreCompatible(_function.ResultTypeName, GetType(statement.Value)))
+
+        FunctionDeclaration function = _function ?? throw new InvalidOperationException("Инструкция return вне функции.");
+        if (statement.Value is not null)
         {
-            throw TypeError($"Функция '{_function.Name}' возвращает значение несовместимого типа.");
+            CheckResultType(statement.Value, function.ResultType, $"Функция '{function.Name}' должна возвращать значение типа");
         }
     }
 
-    public override void Visit(IfStatement statement)
+    public override void Visit(IfElseStatement statement)
     {
         base.Visit(statement);
-        CheckCondition(statement.Condition);
+        CheckResultType(statement.Condition, ValueType.Bool, "Условие инструкции if должно иметь тип");
     }
 
-    public override void Visit(WhileStatement statement)
+    public override void Visit(WhileLoopStatement statement)
     {
         base.Visit(statement);
-        CheckCondition(statement.Condition);
+        CheckResultType(statement.Condition, ValueType.Bool, "Условие цикла while должно иметь тип");
     }
 
-    private void CheckCondition(Expression expression)
+    public override void Visit(ForLoopStatement statement)
     {
-        string type = GetType(expression);
-        if (type is not ("bool" or "int"))
+        base.Visit(statement);
+        CheckResultType(statement.Condition, ValueType.Bool, "Условие цикла for должно иметь тип");
+    }
+
+    /// <summary>
+    /// Вычисляет тип результата бинарной операции.
+    /// Возвращает null, если операция не может быть выполнена с указанными типами.
+    /// </summary>
+    private static ValueType? GetBinaryOperationResultType(BinaryOperation operation, ValueType left, ValueType right)
+    {
+        if (left != right)
         {
-            throw TypeError("Условие должно иметь тип bool или int.");
-        }
-    }
-
-    private string GetType(Expression expression)
-    {
-        return _expressionTypes.TryGetValue(expression, out string? type)
-            ? type
-            : throw new InvalidOperationException("Тип выражения не вычислен.");
-    }
-
-    private bool IsArrayType(string type)
-    {
-        return type == "array" || type.EndsWith("[]", StringComparison.Ordinal) || _types.ContainsKey(type);
-    }
-
-    private string ElementType(string arrayType)
-    {
-        if (arrayType.EndsWith("[]", StringComparison.Ordinal))
-        {
-            return arrayType[..^2];
+            return null;
         }
 
-        return _types.TryGetValue(arrayType, out TypeDeclaration? declaration)
-            ? declaration.ElementTypeName
-            : "unknown";
-    }
-
-    private bool AreCompatible(string expected, string actual)
-    {
-        if (expected == "any" || expected == actual || actual == "unknown" || expected == "unknown")
+        bool isNumber = left == ValueType.Int || left == ValueType.Float;
+        return operation switch
         {
-            return true;
-        }
-
-        if (expected == "array")
-        {
-            return IsArrayType(actual);
-        }
-
-        if (IsArrayType(expected) && IsArrayType(actual))
-        {
-            return AreCompatible(ElementType(expected), ElementType(actual));
-        }
-
-        return false;
-    }
-
-    private static string? GetBuiltinParameterType(AbstractFunctionDeclaration function, int index)
-    {
-        return function.Name switch
-        {
-            "abs" or "min" or "max" or "chr" or "intToString" or "intToStr" or "numberToString" => "int",
-            "concat" => "string",
-            "ord" or "toInt" or "stringToInt" or "parseInt" or "strToInt" => "string",
-            "substring" => index == 0 ? "string" : "int",
-            "size" or "length" or "stringLength" or "arrayLength" or "copy" or "copyArray" => "any",
-            "print" or "readInt" or "readString" or "readLine" or "toString" => "any",
+            BinaryOperation.Add or BinaryOperation.Subtract or BinaryOperation.Multiply or BinaryOperation.Divide
+                when isNumber => left,
+            BinaryOperation.Add when left == ValueType.String => ValueType.String,
+            BinaryOperation.Remainder when left == ValueType.Int => ValueType.Int,
+            BinaryOperation.LessThan or BinaryOperation.LessThanOrEqual
+                or BinaryOperation.GreaterThan or BinaryOperation.GreaterThanOrEqual
+                when isNumber || left == ValueType.String => ValueType.Bool,
+            BinaryOperation.Equal or BinaryOperation.NotEqual when left != ValueType.Void => ValueType.Bool,
+            BinaryOperation.And or BinaryOperation.Or when left == ValueType.Bool => ValueType.Bool,
             _ => null,
         };
     }
 
-    private static string GetSymbol(BinaryOperation operation) => operation switch
+    /// <summary>
+    /// Возвращает запись бинарной операции в программе.
+    /// </summary>
+    private static string GetSymbol(BinaryOperation operation)
     {
-        BinaryOperation.Add => "+",
-        BinaryOperation.Subtract => "-",
-        BinaryOperation.Multiply => "*",
-        BinaryOperation.Divide => "/",
-        BinaryOperation.Equal => "==",
-        BinaryOperation.NotEqual => "!=",
-        BinaryOperation.LessThan => "<",
-        BinaryOperation.LessThanOrEqual => "<=",
-        BinaryOperation.GreaterThan => ">",
-        BinaryOperation.GreaterThanOrEqual => ">=",
-        BinaryOperation.And => "&&",
-        BinaryOperation.Or => "||",
-        _ => operation.ToString(),
-    };
+        return operation switch
+        {
+            BinaryOperation.Add => "+",
+            BinaryOperation.Subtract => "-",
+            BinaryOperation.Multiply => "*",
+            BinaryOperation.Divide => "/",
+            BinaryOperation.Remainder => "%",
+            BinaryOperation.Equal => "==",
+            BinaryOperation.NotEqual => "!=",
+            BinaryOperation.LessThan => "<",
+            BinaryOperation.LessThanOrEqual => "<=",
+            BinaryOperation.GreaterThan => ">",
+            BinaryOperation.GreaterThanOrEqual => ">=",
+            BinaryOperation.And => "&&",
+            BinaryOperation.Or => "||",
+            _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Неизвестная бинарная операция."),
+        };
+    }
 
-    private static FormatException TypeError(string message) => new(message);
+    /// <summary>
+    /// Проверяет тип выражения; сообщение об ошибке начинается с описания места.
+    /// </summary>
+    private static void CheckResultType(Expression expression, ValueType expectedType, string description)
+    {
+        if (expectedType != expression.ResultType &&
+            (expectedType.ElementType is null || expression.ResultType.ElementType is null ||
+            CommonType(expectedType, expression.ResultType) is null))
+        {
+            throw new FormatException(
+                $"{description} {expectedType.GetName()}; получен {expression.ResultType.GetName()}.");
+        }
+    }
+
+    private static ValueType? CommonType(ValueType left, ValueType right)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        if (left == ValueType.Unspecified)
+        {
+            return right;
+        }
+
+        if (right == ValueType.Unspecified || left == right)
+        {
+            return left;
+        }
+
+        return left.ElementType is { } a && right.ElementType is { } b ? CommonType(a, b)?.ArrayOf() : null;
+    }
 }

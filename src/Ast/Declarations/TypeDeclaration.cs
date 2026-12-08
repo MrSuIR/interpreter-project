@@ -1,3 +1,5 @@
+using ValueType = Lait.Runtime.ValueType;
+
 namespace Lait.Ast.Declarations;
 
 /// <summary>
@@ -5,15 +7,15 @@ namespace Lait.Ast.Declarations;
 /// </summary>
 public sealed class TypeDeclaration : Declaration
 {
-    public TypeDeclaration(string name, string elementTypeName)
+    public TypeDeclaration(string name, ValueType definition)
     {
         Name = name;
-        ElementTypeName = elementTypeName;
+        Definition = definition;
     }
 
     public string Name { get; }
 
-    public string ElementTypeName { get; }
+    public ValueType Definition { get; }
 
     public override void Accept(IAstVisitor visitor)
     {

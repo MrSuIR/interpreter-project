@@ -1,3 +1,5 @@
+using ValueType = Lait.Runtime.ValueType;
+
 namespace Lait.Ast.Declarations;
 
 /// <summary>
@@ -5,13 +7,16 @@ namespace Lait.Ast.Declarations;
 /// </summary>
 public abstract class AbstractVariableDeclaration : Declaration
 {
-    protected AbstractVariableDeclaration(string name, string typeName = "int")
+    protected AbstractVariableDeclaration(string name, ValueType type)
     {
         Name = name;
-        TypeName = typeName;
+        Type = type;
     }
 
     public string Name { get; }
 
-    public string TypeName { get; }
+    /// <summary>
+    /// Объявленный тип переменной или параметра.
+    /// </summary>
+    public ValueType Type { get; set; }
 }

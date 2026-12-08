@@ -9,11 +9,21 @@ namespace Lait.Ast;
 /// </summary>
 public interface IAstVisitor
 {
+    void Visit(TypeDeclaration declaration);
+
+    void Visit(ArrayAccessExpression expression);
+
+    void Visit(ArrayCreationExpression expression);
+
+    void Visit(ArrayLiteralExpression expression);
+
     void Visit(LiteralExpression expression);
 
     void Visit(BinaryOperationExpression expression);
 
     void Visit(UnaryMinusExpression expression);
+
+    void Visit(LogicalNotExpression expression);
 
     void Visit(FunctionCallExpression expression);
 
@@ -21,27 +31,23 @@ public interface IAstVisitor
 
     void Visit(AssignmentExpression expression);
 
-    void Visit(ArrayAccessExpression expression);
-
-    void Visit(ArrayLiteralExpression expression);
-
-    void Visit(ArrayCreationExpression expression);
-
-    void Visit(LogicalNotExpression expression);
-
     void Visit(ExpressionStatement statement);
 
     void Visit(BlockStatement statement);
 
     void Visit(VariableDeclarationStatement statement);
 
+    void Visit(IfElseStatement statement);
+
+    void Visit(WhileLoopStatement statement);
+
+    void Visit(ForLoopStatement statement);
+
+    void Visit(BreakLoopStatement statement);
+
+    void Visit(ContinueLoopStatement statement);
+
     void Visit(ReturnStatement statement);
-
-    void Visit(IfStatement statement);
-
-    void Visit(WhileStatement statement);
-
-    void Visit(BreakStatement statement);
 
     void Visit(FunctionDeclaration declaration);
 
@@ -50,6 +56,4 @@ public interface IAstVisitor
     void Visit(VariableDeclaration declaration);
 
     void Visit(ProgramNode program);
-
-    void Visit(TypeDeclaration declaration);
 }

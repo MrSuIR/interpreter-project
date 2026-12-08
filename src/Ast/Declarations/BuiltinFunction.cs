@@ -1,3 +1,7 @@
+using Lait.Runtime;
+
+using ValueType = Lait.Runtime.ValueType;
+
 namespace Lait.Ast.Declarations;
 
 /// <summary>
@@ -5,61 +9,29 @@ namespace Lait.Ast.Declarations;
 /// </summary>
 public sealed class BuiltinFunction : AbstractFunctionDeclaration
 {
-    private readonly Func<IReadOnlyList<int>, int> _implementation;
-    private readonly Func<IReadOnlyList<object?>, object?>? _valueImplementation;
+    private readonly Func<IReadOnlyList<Value>, Value> _implementation;
 
     public BuiltinFunction(
         string name,
-        IReadOnlyList<string> parameters,
-        bool returnsValue,
-        Func<IReadOnlyList<int>, int> implementation)
-        : base(name, returnsValue)
+        IReadOnlyList<ParameterDeclaration> parameters,
+        ValueType resultType,
+        Func<IReadOnlyList<Value>, Value> implementation,
+        Func<ValueType, ValueType?>? unarySignature = null)
+        : base(name, parameters, resultType)
     {
-        Parameters = parameters;
         _implementation = implementation;
+        UnarySignature = unarySignature;
     }
 
-    public BuiltinFunction(
-        string name,
-        IReadOnlyList<string> parameters,
-        string resultTypeName,
-        Func<IReadOnlyList<object?>, object?> implementation)
-        : base(name, resultTypeName != "void", resultTypeName)
-    {
-        Parameters = parameters;
-        _implementation = arguments =>
-        {
-            object? result = implementation(arguments.Cast<object?>().ToArray());
-            return result is int value ? value : 0;
-        };
-        _valueImplementation = implementation;
-    }
+    /// <summary>Для перегруженной функции определяет результат по типу аргумента.</summary>
+    public Func<ValueType, ValueType?>? UnarySignature { get; }
 
     /// <summary>
-    /// Имена параметров функции; все параметры имеют тип int.
+    /// Выполняет функцию. Функция с типом void возвращает Value.Void.
     /// </summary>
-    public IReadOnlyList<string> Parameters { get; }
-
-    public override int ParameterCount => Parameters.Count;
-
-    /// <summary>
-    /// Выполняет функцию. Результат функции с типом void не используется.
-    /// </summary>
-    public int Invoke(IReadOnlyList<int> arguments)
+    public Value Invoke(IReadOnlyList<Value> arguments)
     {
         return _implementation(arguments);
-    }
-
-    public object? InvokeValues(IReadOnlyList<object?> arguments)
-    {
-        if (_valueImplementation is not null)
-        {
-            return _valueImplementation(arguments);
-        }
-
-        return _implementation(arguments.Select(value => value is int intValue
-            ? intValue
-            : throw new InvalidOperationException($"Функция '{Name}' ожидает целое число.")).ToArray());
     }
 
     /// <summary>

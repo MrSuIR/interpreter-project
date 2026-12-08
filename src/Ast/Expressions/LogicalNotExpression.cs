@@ -1,5 +1,8 @@
 namespace Lait.Ast.Expressions;
 
+/// <summary>
+/// Логическое отрицание булева значения.
+/// </summary>
 public sealed class LogicalNotExpression : Expression
 {
     public LogicalNotExpression(Expression operand)

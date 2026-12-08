@@ -12,6 +12,33 @@ namespace Lait.Semantics.Passes;
 /// </summary>
 public abstract class AbstractPass : IAstVisitor
 {
+    public virtual void Visit(TypeDeclaration declaration)
+    {
+    }
+
+    public virtual void Visit(ArrayAccessExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        expression.Array.Accept(this);
+        expression.Index.Accept(this);
+    }
+
+    public virtual void Visit(ArrayCreationExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        expression.Size.Accept(this);
+        expression.InitialValue?.Accept(this);
+    }
+
+    public virtual void Visit(ArrayLiteralExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        foreach (Expression element in expression.Elements)
+        {
+            element.Accept(this);
+        }
+    }
+
     public virtual void Visit(LiteralExpression expression)
     {
     }
@@ -24,6 +51,12 @@ public abstract class AbstractPass : IAstVisitor
     }
 
     public virtual void Visit(UnaryMinusExpression expression)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        expression.Operand.Accept(this);
+    }
+
+    public virtual void Visit(LogicalNotExpression expression)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
         expression.Operand.Accept(this);
@@ -49,35 +82,6 @@ public abstract class AbstractPass : IAstVisitor
         expression.Right.Accept(this);
     }
 
-    public virtual void Visit(ArrayAccessExpression expression)
-    {
-        RuntimeHelpers.EnsureSufficientExecutionStack();
-        expression.Array.Accept(this);
-        expression.Index.Accept(this);
-    }
-
-    public virtual void Visit(ArrayLiteralExpression expression)
-    {
-        RuntimeHelpers.EnsureSufficientExecutionStack();
-        foreach (Expression element in expression.Elements)
-        {
-            element.Accept(this);
-        }
-    }
-
-    public virtual void Visit(ArrayCreationExpression expression)
-    {
-        RuntimeHelpers.EnsureSufficientExecutionStack();
-        expression.Size.Accept(this);
-        expression.InitialValue.Accept(this);
-    }
-
-    public virtual void Visit(LogicalNotExpression expression)
-    {
-        RuntimeHelpers.EnsureSufficientExecutionStack();
-        expression.Operand.Accept(this);
-    }
-
     public virtual void Visit(ExpressionStatement statement)
     {
         statement.Expression.Accept(this);
@@ -97,12 +101,7 @@ public abstract class AbstractPass : IAstVisitor
         statement.Declaration.Accept(this);
     }
 
-    public virtual void Visit(ReturnStatement statement)
-    {
-        statement.Value?.Accept(this);
-    }
-
-    public virtual void Visit(IfStatement statement)
+    public virtual void Visit(IfElseStatement statement)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
         statement.Condition.Accept(this);
@@ -110,15 +109,33 @@ public abstract class AbstractPass : IAstVisitor
         statement.ElseBranch?.Accept(this);
     }
 
-    public virtual void Visit(WhileStatement statement)
+    public virtual void Visit(WhileLoopStatement statement)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
         statement.Condition.Accept(this);
         statement.Body.Accept(this);
     }
 
-    public virtual void Visit(BreakStatement statement)
+    public virtual void Visit(ForLoopStatement statement)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        statement.Initializer.Accept(this);
+        statement.Condition.Accept(this);
+        statement.Step.Accept(this);
+        statement.Body.Accept(this);
+    }
+
+    public virtual void Visit(BreakLoopStatement statement)
+    {
+    }
+
+    public virtual void Visit(ContinueLoopStatement statement)
+    {
+    }
+
+    public virtual void Visit(ReturnStatement statement)
+    {
+        statement.Value?.Accept(this);
     }
 
     public virtual void Visit(FunctionDeclaration declaration)
@@ -151,9 +168,5 @@ public abstract class AbstractPass : IAstVisitor
         {
             function.Accept(this);
         }
-    }
-
-    public virtual void Visit(TypeDeclaration declaration)
-    {
     }
 }
