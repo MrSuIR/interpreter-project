@@ -117,9 +117,9 @@ public class Parser
 
             return new ProgramNode(types, functions);
         }
-        catch (InsufficientExecutionStackException)
+        catch (InsufficientExecutionStackException exception)
         {
-            throw new InvalidOperationException("Недостаточно стека для разбора вложенного выражения.");
+            throw new InvalidOperationException("Недостаточно стека для разбора вложенного выражения.", exception);
         }
     }
 
@@ -418,7 +418,7 @@ public class Parser
     }
 
     /// <summary>
-    /// Разбирает правоассоциативное присваивание; то, что слева стоит переменная, проверяет семантика.
+    /// Разбирает правоассоциативное присваивание. Семантика проверяет, что слева стоит переменная или элемент массива.
     /// Правило:
     ///     assignment_expression = or_expression, [ "=", assignment_expression ] ;
     /// </summary>
@@ -532,7 +532,7 @@ public class Parser
     }
 
     /// <summary>
-    /// Разбирает унарный минус и логическое отрицание.
+    /// Разбирает унарные операции, индексы и создание массива по имени типа с помощью of.
     /// Правило:
     ///     unary_expression = ( "-" | "!" ), unary_expression | postfix_expression ;
     /// </summary>
@@ -573,7 +573,6 @@ public class Parser
 
     /// <summary>
     /// Разбирает литерал, группировку, конструктор массива, переменную или вызов.
-    /// Индексы после этого обрабатываются одинаково для всех первичных выражений.
     /// </summary>
     private Expression ParsePrimaryExpression()
     {
@@ -633,7 +632,7 @@ public class Parser
                 : new VariableAccessExpression(name);
         }
 
-        throw SyntaxError("Ожидалось число, логическое значение, скобка, переменная или вызов функции.");
+        throw SyntaxError("Ожидался литерал, конструктор массива, скобка, переменная или вызов функции.");
     }
 
     /// <summary>

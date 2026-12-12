@@ -125,7 +125,7 @@ public sealed class CheckContextSensitiveRulesPass : AbstractPass
     {
         if (expression.Left is not (VariableAccessExpression or ArrayAccessExpression))
         {
-            throw new FormatException("Слева от присваивания должна стоять переменная.");
+            throw new FormatException("Слева от присваивания должна стоять переменная или элемент массива.");
         }
 
         base.Visit(expression);

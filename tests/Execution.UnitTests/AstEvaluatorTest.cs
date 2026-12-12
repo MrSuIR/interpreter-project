@@ -34,6 +34,7 @@ public class AstEvaluatorTest
             { Binary(Minus(Number(2147483647)), BinaryOperation.Subtract, Number(1)), "-2147483648" },
             { Call("abs", Minus(Number(8))), "8" },
             { Call("max", Call("abs", Minus(Number(8))), Call("min", Number(9), Number(5))), "8" },
+            { Binary(Number(int.MinValue), BinaryOperation.Remainder, Minus(Number(1))), "0" },
             { Binary(Number(7), BinaryOperation.Remainder, Number(3)), "1" },
             { Binary(Minus(Number(7)), BinaryOperation.Remainder, Number(3)), "-1" },
             { Binary(Number(7), BinaryOperation.Remainder, Minus(Number(3))), "1" },
@@ -88,7 +89,6 @@ public class AstEvaluatorTest
         return new()
         {
             { Binary(Number(1), BinaryOperation.Remainder, Number(0)), "Деление на ноль." },
-            { Binary(Number(int.MinValue), BinaryOperation.Remainder, Minus(Number(1))), Overflow },
             { Binary(Float(1.0), BinaryOperation.Divide, Float(0.0)), "Деление на ноль." },
             { Binary(Float(0.0), BinaryOperation.Divide, Minus(Float(0.0))), "Деление на ноль." },
             { Binary(Float(1e308), BinaryOperation.Multiply, Float(10.0)), floatOverflow },
@@ -99,17 +99,17 @@ public class AstEvaluatorTest
         };
     }
 
-    public static TheoryData<Expression, string> ArithmeticErrorsAreRuntimeErrorsData()
+    public static TheoryData<Expression, string, Type> ArithmeticErrorsAreRuntimeErrorsData()
     {
         return new()
         {
-            { Binary(Number(2147483647), BinaryOperation.Add, Number(1)), Overflow },
-            { Binary(Number(int.MinValue), BinaryOperation.Subtract, Number(1)), Overflow },
-            { Binary(Number(2147483647), BinaryOperation.Multiply, Number(2)), Overflow },
-            { Binary(Number(int.MinValue), BinaryOperation.Divide, Minus(Number(1))), Overflow },
-            { Minus(Number(int.MinValue)), Overflow },
-            { Call("abs", Number(int.MinValue)), Overflow },
-            { Binary(Number(1), BinaryOperation.Divide, Number(0)), "Деление на ноль." },
+            { Binary(Number(2147483647), BinaryOperation.Add, Number(1)), Overflow, typeof(OverflowException) },
+            { Binary(Number(int.MinValue), BinaryOperation.Subtract, Number(1)), Overflow, typeof(OverflowException) },
+            { Binary(Number(2147483647), BinaryOperation.Multiply, Number(2)), Overflow, typeof(OverflowException) },
+            { Binary(Number(int.MinValue), BinaryOperation.Divide, Minus(Number(1))), Overflow, typeof(OverflowException) },
+            { Minus(Number(int.MinValue)), Overflow, typeof(OverflowException) },
+            { Call("abs", Number(int.MinValue)), Overflow, typeof(OverflowException) },
+            { Binary(Number(1), BinaryOperation.Divide, Number(0)), "Деление на ноль.", typeof(DivideByZeroException) },
         };
     }
 
@@ -389,7 +389,7 @@ public class AstEvaluatorTest
 
     [Theory]
     [MemberData(nameof(ArithmeticErrorsAreRuntimeErrorsData))]
-    public void ArithmeticErrorsAreRuntimeErrors(Expression expression, string expectedMessage)
+    public void ArithmeticErrorsAreRuntimeErrors(Expression expression, string expectedMessage, Type expectedCause)
     {
         FakeEnvironment environment = new();
 
@@ -397,6 +397,7 @@ public class AstEvaluatorTest
             () => Run(MainProgram(Expr(Call("print", expression))), environment));
 
         Assert.Equal(expectedMessage, error.Message);
+        Assert.IsType(expectedCause, error.InnerException);
     }
 
     [Theory]
@@ -516,6 +517,7 @@ public class AstEvaluatorTest
 
         InvalidOperationException runtimeError = Assert.IsType<InvalidOperationException>(error);
         Assert.Equal(StackShortage, runtimeError.Message);
+        Assert.IsType<InsufficientExecutionStackException>(runtimeError.InnerException);
     }
 
     [Fact]
@@ -533,6 +535,7 @@ public class AstEvaluatorTest
 
         InvalidOperationException runtimeError = Assert.IsType<InvalidOperationException>(error);
         Assert.Equal(StackShortage, runtimeError.Message);
+        Assert.IsType<InsufficientExecutionStackException>(runtimeError.InnerException);
     }
 
     /// <summary>

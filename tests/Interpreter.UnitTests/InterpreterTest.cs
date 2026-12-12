@@ -287,6 +287,7 @@ public class InterpreterTest
 
         InvalidOperationException runtimeError = Assert.IsType<InvalidOperationException>(error);
         Assert.Equal("Недостаточно стека для разбора вложенного выражения.", runtimeError.Message);
+        Assert.IsType<InsufficientExecutionStackException>(runtimeError.InnerException);
     }
 
     public static TheoryData<string> DeepExpressionsData()

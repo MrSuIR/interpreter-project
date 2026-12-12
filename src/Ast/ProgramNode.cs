@@ -3,7 +3,7 @@ using Lait.Ast.Declarations;
 namespace Lait.Ast;
 
 /// <summary>
-/// Корень AST: все функции, объявленные в программе.
+/// Корень AST с объявлениями типов и функций программы.
 /// </summary>
 public sealed class ProgramNode : AstNode
 {

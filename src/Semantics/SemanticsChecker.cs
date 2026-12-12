@@ -29,9 +29,9 @@ public class SemanticsChecker
             program.Accept(new CheckContextSensitiveRulesPass());
             program.Accept(new ResolveTypesPass());
         }
-        catch (InsufficientExecutionStackException)
+        catch (InsufficientExecutionStackException exception)
         {
-            throw new InvalidOperationException("Недостаточно стека для проверки вложенного выражения.");
+            throw new InvalidOperationException("Недостаточно стека для проверки вложенного выражения.", exception);
         }
     }
 }

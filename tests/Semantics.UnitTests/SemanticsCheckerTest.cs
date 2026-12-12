@@ -20,7 +20,7 @@ public class SemanticsCheckerTest
     private const string NotDeclaredX = "Переменная 'x' не объявлена.";
     private const string MustEndWithReturn = "Не каждый путь выполнения функции 'f' заканчивается return.";
     private const string MainSignature = "Функция 'main' должна быть объявлена как func main(): void.";
-    private const string AssignmentTarget = "Слева от присваивания должна стоять переменная.";
+    private const string AssignmentTarget = "Слева от присваивания должна стоять переменная или элемент массива.";
 
     /// <summary>
     /// Встроенные функции с сигнатурами из спецификации; реализации не используются при проверке.
@@ -560,5 +560,6 @@ public class SemanticsCheckerTest
 
         InvalidOperationException stackError = Assert.IsType<InvalidOperationException>(error);
         Assert.Equal("Недостаточно стека для проверки вложенного выражения.", stackError.Message);
+        Assert.IsType<InsufficientExecutionStackException>(stackError.InnerException);
     }
 }

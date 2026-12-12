@@ -23,6 +23,9 @@ public class AcceptanceTest
             // Рекурсивный унарный минус и деление с усечением к нулю.
             { "func main(): void { print(---5); print(-7 / 2); print(7 / -2); }", "", "-5\n-3\n-3\n" },
 
+            // Остаток помещается в int, даже когда частное выходит за его диапазон.
+            { "func main(): void { print((-2147483647 - 1) % -1); }", "", "0\n" },
+
             // Литералы и границы диапазона вычисляемых значений.
             { "func main(): void { print(0); print(2147483647); print(-2147483647 - 1); }", "", "0\n2147483647\n-2147483648\n" },
 
@@ -441,7 +444,7 @@ public class AcceptanceTest
             { "func f(a: int): void { int a = 1; } func main(): void { f(1); }", "", "" },
             { "func f(a: int, a: int): void {} func main(): void { f(1, 2); }", "", "" },
 
-            // Присваивать можно только переменной.
+            // Результат вызова функции и числовой литерал не могут быть целью присваивания.
             { "func main(): void { 1 = 2; }", "", "" },
             { "func main(): void { int x = 1; abs(x) = 2; }", "", "" },
 
@@ -537,7 +540,27 @@ public class AcceptanceTest
             { "readInt()", "1 2\n", "readInt(): неверный формат целого числа." },
             { "readInt()", "2147483648\n", "readInt(): число вне диапазона int." },
             { "1 % 0", "", "Деление на ноль." },
-            { "(-2147483647 - 1) % -1", "", "Результат операции выходит за диапазон int." },
+            { "\"ab\"[-1]", "", "Индекс массива или строки вне диапазона." },
+            { "[1][1]", "", "Индекс массива или строки вне диапазона." },
+            { "[1][1] = 8", "", "Индекс массива или строки вне диапазона." },
+            { "[1][-1] = 8", "", "Индекс массива или строки вне диапазона." },
+            { "substring(\"a\", -1, 1)", "", "substring(): индекс вне диапазона." },
+            { "substring(\"a\", 0, -1)", "", "substring(): индекс вне диапазона." },
+            { "chr(-1)", "", "Недопустимый код символа." },
+            { "chr(55296)", "", "Недопустимый код символа." },
+            { "chr(1114112)", "", "Недопустимый код символа." },
+            { "(-2147483647 - 1) / -1", "", "Результат операции выходит за диапазон int." },
+            { "readFloat()", new string('9', 310) + "\n", "readFloat(): число вне диапазона float." },
+            { "toFloat(\"\")", "", "toFloat(): ожидалось число." },
+            { "toFloat(\"-\")", "", "toFloat(): ожидалось число." },
+            { "toFloat(\"1.5кг\")", "", "toFloat(): неверный формат числа." },
+            { "toFloat(\"1,5\")", "", "toFloat(): неверный формат числа." },
+            { "toFloat(\".5\")", "", "toFloat(): неверный формат числа." },
+            { "toFloat(\"5.\")", "", "toFloat(): неверный формат числа." },
+            { "toFloat(\"1E+\")", "", "toFloat(): неверный формат числа." },
+            { "toFloat(\"NaN\")", "", "toFloat(): неверный формат числа." },
+            { "toFloat(\"Infinity\")", "", "toFloat(): неверный формат числа." },
+            { "toFloat(\"1e309\")", "", "toFloat(): число вне диапазона float." },
             { "1.0 / 0.0", "", "Деление на ноль." },
             { "toInt(2147483648.0)", "", "toInt(): число вне диапазона int." },
             { "toInt(-2147483649.0)", "", "toInt(): число вне диапазона int." },
@@ -550,6 +573,125 @@ public class AcceptanceTest
 
     public static TheoryData<string, string, string> CompositeProgramsData() => new()
     {
+        {
+            """
+            type Row = array of int;
+            func createArray(n: int): Row { return Row[n] of 7; }
+            func identity(a: Row): int[] { return a; }
+            func main(): void {
+                Row a = createArray(2);
+                int[] b = identity(a);
+                b[1] = 9;
+                print(a);
+                print(a == b);
+                print(a != [7, 9]);
+                print(createArray(1)[0]);
+            }
+            """,
+            "",
+            "[7, 9]\ntrue\ntrue\n7\n"
+        },
+
+        // Тип, функция и переменная могут называться одинаково.
+        {
+            """
+            type Row = int[];
+            func Row(Row: Row): Row { return Row; }
+            func main(): void {
+                Row Row = Row[2] of 3;
+                print(Row(Row));
+            }
+            """,
+            "",
+            "[3, 3]\n"
+        },
+
+        // Размер и начальное значение вычисляются один раз. Вложенные массивы независимы.
+        {
+            """
+            type Table = array of int[];
+            func main(): void {
+                Table a = Table[readInt()] of [readInt()];
+                a[0][0] = 8;
+                print(a);
+                print(readInt());
+                print([readInt(), readInt()]);
+            }
+            """,
+            "2\n4\n7\n3\n5\n",
+            "[[8], [4]]\n7\n[3, 5]\n"
+        },
+        {
+            """
+            func main(): void {
+                print(toString(2.50));
+                print(toString(1.0));
+                print(toString(-0.0));
+                print(toString(0.0001));
+                print(toString(0.0000001));
+                print(toString(10000000000000000.0));
+                print(toString(100000000000000000.0));
+                print(toString(0.1 + 0.2));
+                print(toString(true));
+                print(toString(false));
+                print(toString("текст"));
+                print(toString([[1.25, 2.0], []]));
+                print(["a", "b"]);
+                print([true, false]);
+                print([]);
+            }
+            """,
+            "",
+            "2.5\n1\n-0\n0.0001\n1E-07\n10000000000000000\n1E+17\n0.30000000000000004\ntrue\nfalse\nтекст\n[[1.25, 2], []]\n[a, b]\n[true, false]\n[]\n"
+        },
+        {
+            """
+            func main(): void {
+                float n = toFloat(" \t-12.50 ");
+                printFloat(n);
+                printFloat(toFloat("+007"));
+                printFloat(toFloat("1.25e+2"));
+                print(toString(toFloat(toString(0.0000001))));
+                printFloat(toFloat("-0"));
+            }
+            """,
+            "",
+            "-12.500000\n7.000000\n125.000000\n1E-07\n-0.000000\n"
+        },
+        {
+            """
+            func main(): void {
+                print(toInt("\t +007.2"));
+                print(toInt("-9999999999"));
+                print(toInt("нет цифр"));
+                print(toInt("+"));
+                print(stringToInt(intToString(-42)));
+                print(parseInt(intToStr(17)));
+                print(strToInt(numberToString(0)));
+            }
+            """,
+            "",
+            "7\n-2147483648\n0\n0\n-42\n17\n0\n"
+        },
+        {
+            """
+            func append(s: string): string { s = s + "!"; return s; }
+            func main(): void {
+                string s = readLine();
+                print(append(s));
+                print(s);
+                print("а" <= "а");
+                print("б" > "а");
+                print("ab" >= "a");
+                print("A" != "a");
+                print("a\t\"b\"\\c\n");
+            }
+            """,
+            "слово\n",
+            "слово!\nслово\ntrue\ntrue\ntrue\ntrue\na\t\"b\"\\c\n\n"
+        },
+        { "func main(): void { print(ord(\"\")); print(ord(\"abc\")); print(chr(65)); print(ord(chr(1114111))); }", "", "-1\n97\nA\n1114111\n" },
+        { "func main(): void { print(new string(2) of \"x\"); print(new bool(0)); print(new float(1)); }", "", "[x, x]\n[]\n[0]\n" },
         {
             "type Row = int[]; type Alias = Row; func main(): void { Alias a = new Row(2) of 4; print(a[1]); }",
             "",
@@ -571,6 +713,58 @@ public class AcceptanceTest
 
     public static TheoryData<string, string, string> InvalidCompositeProgramsData() => new()
     {
+        // Имена встроенных типов и void зарезервированы.
+        { "type int = array of int; func main(): void { print(42); }", "", "" },
+        { "type float = array of int; func main(): void { print(42); }", "", "" },
+        { "type bool = array of int; func main(): void { print(42); }", "", "" },
+        { "type string = array of int; func main(): void { print(42); }", "", "" },
+        { "type void = array of int; func main(): void { print(42); }", "", "" },
+        { "type A = int; func main(): void { print(42); }", "", "" },
+        { "type A = A; func main(): void { print(42); }", "", "" },
+        { "func f(a: int[]): void {} func main(): void { print(42); f([true]); }", "", "" },
+        { "func f(a: string[][]): void {} func main(): void { print(42); f([1]); }", "", "" },
+        { "func f(): int[] { return [\"x\"]; } func main(): void { print(42); f(); }", "", "" },
+        { "func f(): string { return [1]; } func main(): void { print(42); f(); }", "", "" },
+
+        // Строки и массивы в операциях и условиях.
+        { "func main(): void { print(42); \"a\" - \"b\"; }", "", "" },
+        { "func main(): void { print(42); \"x\" + 1; }", "", "" },
+        { "func main(): void { print(42); -\"x\"; }", "", "" },
+        { "func main(): void { print(42); !\"x\"; }", "", "" },
+        { "func main(): void { print(42); \"a\" && \"b\"; }", "", "" },
+        { "func main(): void { print(42); \"a\" == [1]; }", "", "" },
+        { "func main(): void { print(42); [1] + [2]; }", "", "" },
+        { "func main(): void { print(42); -[1]; }", "", "" },
+        { "func main(): void { print(42); ![1]; }", "", "" },
+        { "func main(): void { print(42); [1] || [2]; }", "", "" },
+        { "func main(): void { print(42); [1] == [true]; }", "", "" },
+        { "func main(): void { print(42); if (\"x\") {} }", "", "" },
+        { "func main(): void { print(42); while (\"x\") { break; } }", "", "" },
+        { "func main(): void { print(42); for (int i = 0; \"x\"; i = i + 1) { break; } }", "", "" },
+        { "func main(): void { print(42); if ([1]) {} }", "", "" },
+        { "func main(): void { print(42); while ([1]) { break; } }", "", "" },
+        { "func main(): void { print(42); for (int i = 0; [1]; i = i + 1) { break; } }", "", "" },
+
+        // Типы индексов, присваиваний и аргументов встроенных функций.
+        { "func main(): void { print(42); \"x\"[false]; }", "", "" },
+        { "func main(): void { print(42); string s = [1]; }", "", "" },
+        { "func main(): void { print(42); int[] a = [1]; a = [true]; }", "", "" },
+        { "func main(): void { print(42); string s = \"\"; s = 1; }", "", "" },
+        { "func main(): void { print(42); toFloat(true); }", "", "" },
+        { "func main(): void { print(42); toFloat([1]); }", "", "" },
+        { "func main(): void { print(42); toInt([1]); }", "", "" },
+        { "func main(): void { print(42); toString(print(1)); }", "", "" },
+        { "func main(): void { print(42); chr(\"a\"); }", "", "" },
+        { "func main(): void { print(42); ord(65); }", "", "" },
+        { "func main(): void { print(42); concat(\"a\", 1); }", "", "" },
+        { "func main(): void { print(42); substring(\"a\", \"0\", 1); }", "", "" },
+        { "func main(): void { print(42); substring(\"a\", 0, false); }", "", "" },
+        { "func main(): void { print(42); intToString(1.0); }", "", "" },
+        { "func main(): void { print(42); stringToInt(1); }", "", "" },
+        { "func main(): void { print(42); copy(\"a\"); }", "", "" },
+        { "func main(): void { print(42); \"bad\\q\"; }", "", "" },
+        { "func main(): void { print(42); \"abc\nxyz\"; }", "", "" },
+        { "func main(): void { print(42); \"unfinished }", "", "" },
         { "func main(): void { print(42); size(123); }", "", "" },
         { "func main(): void { print(42); arrayLength(\"text\"); }", "", "" },
         { "func main(): void { print(42); stringLength([1]); }", "", "" },

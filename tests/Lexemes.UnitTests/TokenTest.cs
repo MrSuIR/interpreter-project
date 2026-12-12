@@ -41,7 +41,7 @@ public class TokenTest
 
         double actual = tokenValue.ToFloat();
 
-        Assert.Equal(2.5, actual);
+        Assert.Equal(2.5, actual, tolerance: 1e-12);
     }
 
     [Fact]

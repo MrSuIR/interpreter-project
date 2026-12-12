@@ -3,7 +3,7 @@ using Lait.Runtime;
 namespace Lait.Ast.Expressions;
 
 /// <summary>
-/// Литерал: целое число, число с плавающей точкой или булево значение.
+/// Литерал: целое число, число с плавающей точкой, булево значение или строка.
 /// </summary>
 public sealed class LiteralExpression : Expression
 {

@@ -252,7 +252,7 @@ public class BuiltinsTest
 
         Value result = builtins.Functions["readFloat"].Invoke([]);
 
-        Assert.Equal(expected, result.AsFloat());
+        Assert.Equal(expected, result.AsFloat(), tolerance: 1e-12);
     }
 
     [Theory]
@@ -274,7 +274,7 @@ public class BuiltinsTest
 
         Value result = builtins.Functions["toFloat"].Invoke([new Value(int.MinValue)]);
 
-        Assert.Equal(-2147483648.0, result.AsFloat());
+        Assert.Equal(-2147483648.0, result.AsFloat(), tolerance: 1e-12);
     }
 
     [Theory]

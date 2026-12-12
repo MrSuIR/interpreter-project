@@ -69,17 +69,17 @@ public class AstEvaluator : IAstVisitor
         {
             program.Accept(this);
         }
-        catch (OverflowException)
+        catch (OverflowException exception)
         {
-            throw new InvalidOperationException("Результат операции выходит за диапазон int.");
+            throw new InvalidOperationException("Результат операции выходит за диапазон int.", exception);
         }
-        catch (DivideByZeroException)
+        catch (DivideByZeroException exception)
         {
-            throw new InvalidOperationException("Деление на ноль.");
+            throw new InvalidOperationException("Деление на ноль.", exception);
         }
-        catch (InsufficientExecutionStackException)
+        catch (InsufficientExecutionStackException exception)
         {
-            throw new InvalidOperationException("Недостаточно стека для выполнения программы.");
+            throw new InvalidOperationException("Недостаточно стека для выполнения программы.", exception);
         }
     }
 
@@ -192,7 +192,7 @@ public class AstEvaluator : IAstVisitor
         }
         else
         {
-            throw new InvalidOperationException("Слева от присваивания должна стоять переменная.");
+            throw new InvalidOperationException("Слева от присваивания должна стоять переменная или элемент массива.");
         }
     }
 
@@ -372,8 +372,8 @@ public class AstEvaluator : IAstVisitor
             BinaryOperation.Multiply => new Value(checked(left * right)),
             BinaryOperation.Divide => new Value(checked(left / right)),
 
-            // Деление int.MinValue на -1 с остатком в .NET бросает OverflowException, как и деление.
-            BinaryOperation.Remainder => new Value(checked(left % right)),
+            // Расширяем делимое, чтобы int.MinValue % -1 давало ноль без переполнения.
+            BinaryOperation.Remainder => new Value((int)((long)left % right)),
             BinaryOperation.LessThan => new Value(left < right),
             BinaryOperation.LessThanOrEqual => new Value(left <= right),
             BinaryOperation.GreaterThan => new Value(left > right),

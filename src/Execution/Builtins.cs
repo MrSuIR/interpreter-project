@@ -17,7 +17,7 @@ public class Builtins
         List<BuiltinFunction> functions =
         [
             new(
-                "print", // print(value: int): void - выводит целое число в десятичной записи и завершает строку
+                "print", // print(value): void - выводит int, bool, строку или массив и завершает строку
                 [new("value", ValueType.Int)],
                 ValueType.Void,
                 arguments =>
@@ -47,7 +47,7 @@ public class Builtins
                 "readFloat", // readFloat(): float - читает одну строку ввода и возвращает число с плавающей точкой
                 [],
                 ValueType.Float,
-                _ => new Value(ReadFloat(environment))),
+                _ => new Value(ParseFloat(ReadNumberLine(environment, "readFloat"), "readFloat", allowExponent: false))),
 
             new(
                 "abs", // abs(value: int): int - возвращает модуль числа
@@ -68,13 +68,16 @@ public class Builtins
                 arguments => new Value(Math.Max(arguments[0].AsInt(), arguments[1].AsInt()))),
 
             new(
-                "toFloat", // toFloat(value: int): float - возвращает то же число в типе float
+                "toFloat", // toFloat(value): float - преобразует целое число или строку в float
                 [new("value", ValueType.Int)],
                 ValueType.Float,
-                arguments => new Value((double)arguments[0].AsInt())),
+                arguments => arguments[0].GetValueType() == ValueType.String
+                    ? new Value(ParseFloat(arguments[0].AsString().Trim(' ', '\t'), "toFloat", allowExponent: true))
+                    : new Value((double)arguments[0].AsInt()),
+                type => type == ValueType.Int || type == ValueType.String ? ValueType.Float : null),
 
             new(
-                "toInt", // toInt(value: float): int - отбрасывает дробную часть числа в сторону нуля
+                "toInt", // toInt(value): int - отбрасывает дробную часть float или читает целое число в начале строки
                 [new("value", ValueType.Float)],
                 ValueType.Int,
                 arguments => arguments[0].GetValueType() == ValueType.String
@@ -256,37 +259,46 @@ public class Builtins
         return value;
     }
 
-    private static double ReadFloat(IEnvironment environment)
+    private static double ParseFloat(string text, string functionName, bool allowExponent)
     {
-        string text = ReadNumberLine(environment, "readFloat");
         int start = text.Length > 0 && text[0] is '+' or '-' ? 1 : 0;
         if (start == text.Length)
         {
-            throw new InvalidOperationException("readFloat(): ожидалось число.");
+            throw new InvalidOperationException($"{functionName}(): ожидалось число.");
         }
 
-        // Допустимы цифры целой части и необязательная дробная часть: точка и хотя бы одна цифра.
         int end = SkipDigits(text, start);
-        bool hasIntegerPart = end > start;
-        if (hasIntegerPart && end < text.Length && text[end] == '.')
+        bool valid = end > start;
+        if (end < text.Length && text[end] == '.')
         {
             int fractionStart = end + 1;
             end = SkipDigits(text, fractionStart);
-            hasIntegerPart = end > fractionStart;
+            valid = valid && end > fractionStart;
         }
 
-        if (!hasIntegerPart || end != text.Length)
+        // toString может вернуть экспоненциальную запись, которую должен прочитать toFloat.
+        if (allowExponent && end < text.Length && text[end] is 'e' or 'E')
         {
-            throw new InvalidOperationException("readFloat(): неверный формат числа.");
+            end++;
+            if (end < text.Length && text[end] is '+' or '-')
+            {
+                end++;
+            }
+
+            int exponentStart = end;
+            end = SkipDigits(text, exponentStart);
+            valid = valid && end > exponentStart;
         }
 
-        double value = double.Parse(
-            text,
-            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture);
+        if (!valid || end != text.Length)
+        {
+            throw new InvalidOperationException($"{functionName}(): неверный формат числа.");
+        }
+
+        double value = double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
         if (!double.IsFinite(value))
         {
-            throw new InvalidOperationException("readFloat(): число вне диапазона float.");
+            throw new InvalidOperationException($"{functionName}(): число вне диапазона float.");
         }
 
         return value;
