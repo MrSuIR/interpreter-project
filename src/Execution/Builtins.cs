@@ -17,7 +17,7 @@ public class Builtins
         List<BuiltinFunction> functions =
         [
             new(
-                "print", // print(value): void - выводит int, bool, строку или массив и завершает строку
+                "print", // Выводит int, bool, строку или массив по правилам toString и завершает строку.
                 [new("value", ValueType.Int)],
                 ValueType.Void,
                 arguments =>
@@ -77,7 +77,7 @@ public class Builtins
                 type => type == ValueType.Int || type == ValueType.String ? ValueType.Float : null),
 
             new(
-                "toInt", // toInt(value): int - отбрасывает дробную часть float или читает целое число в начале строки
+                "toInt", // Усекает float к нулю или разбирает целочисленный префикс строки.
                 [new("value", ValueType.Float)],
                 ValueType.Int,
                 arguments => arguments[0].GetValueType() == ValueType.String
